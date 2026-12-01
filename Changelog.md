@@ -5,6 +5,23 @@
 
 ---
 
+## [2026-12-01] GP Analysis 3-Month Date Range Selector & Incremental Split Data (`gp_data/`) (Antigravity)
+
+### Added
+- **📅 3-Month Date Range Picker (`gp_analysis_dashboard.html`)**: Added Date From – Date To selector bar with quick presets (วันล่าสุด / 7 วันล่าสุด / 30 วันล่าสุด / each available month / ทั้งหมด 3 เดือน) and real-time client-side aggregation across all tabs (KPI, Store, Product, Trend, Festival, Minimart, Simulation, Audit, Branch 901, AI Analysis, Executive Report).
+- **📈 Daily / Monthly Trend Toggle**: Added daily trend view for the selected date range alongside the 3-month monthly trend.
+- **📦 Compact Split Data Layout (`gp_data/`, schema v4)**:
+  - `gp_data/meta.json` (shared master lookups, available dates, daily/monthly totals, master cost>price3, branch 901 monthly)
+  - `gp_data/days/YYYY-MM-DD.json` (incrementally cached compact daily slices)
+  - `gp_data/months/YYYY-MM.json` (pre-aggregated monthly rollups in the exact same schema)
+- **⚡ Incremental Pipeline (`build_gp_analysis.py` + `.github/workflows/daily-update.yml`)**: Daily runs refresh only the last 4 days + missing dates using fresh short-lived MySQL connections with retry on `errno 2006/2013`, pruning files older than the 3-month window; GHA workflow commits `gp_data/`.
+
+### Fixed
+- **🚨 Day-1 `฿0` Dashboard Bug**: Auto-defaults to the latest month that actually contains sales data (e.g. `2026-11` on `2026-12-01` before Dec 1 sales land), and also writes backward-compatible `gp_analysis_data.json` from the latest non-empty month.
+- **🔧 Hardcoded Thai Date Labels & Footer Alignment**: Replaced hardcoded `ก.ย. 69` / `มิถุนายน พ.ศ. 2569` labels with dynamic selected date ranges; fixed missing `จำนวนขาย` column in `#prod-tbl` Grand Total footer.
+
+---
+
 ## [2026-07-11] Fix: silent MySQL disconnect crash in build_lost_product_data.py (Claude, Cowork)
 
 ### Root cause

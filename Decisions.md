@@ -5,6 +5,35 @@
 
 ---
 
+## [2026-12-01] GP Analysis 3-Month Date Range Selector & Compact Split Data (`gp_data/`) (Antigravity)
+
+**Status:** Accepted (approved by user 2026-12-01)
+
+**Context:** On the 1st of each month (e.g., `2026-12-01`), `build_gp_analysis.py` sets `current_month = today.strftime('%Y-%m')` and aggregates `stores`, `products`, `prod_stores`, `festival_stores`, and `anomalies` exclusively for `current_month`. Before day-1 sales land in `fact_sales`, the entire dashboard renders `฿0` across all KPIs and tables. Additionally, users need to inspect GP data for any date or custom date range going back 3 months.
+
+**Decision:**
+1. **Split Compact Data Layout (`gp_data/`, schema v4):**
+   - `gp_data/meta.json`: shared master dictionaries (`stores`, `products`, `groups`, `types`), `available_dates`, `months`, `default_range` (auto-fallback to the latest month that has actual sales data), `monthly` rollups, `daily_totals`, `master_cost_over_price`, and `branch_901_monthly`.
+   - `gp_data/days/YYYY-MM-DD.json`: compact columnar arrays per day (`s` stores, `p` products, `ps` low-GP/festival/minimart product-store breakdown, `fs` festival stores, `an` daily anomalies, `b9` branch 901 daily products & anomalies).
+   - `gp_data/months/YYYY-MM.json`: pre-aggregated monthly rollups in the exact same compact format so full-month and 3-month selections fetch 1–4 files instead of ~90 day files.
+   - Retain backward-compatible `gp_analysis_data.json` populated from the latest non-empty month.
+2. **Incremental Pipeline (`build_gp_analysis.py` + `.github/workflows/daily-update.yml`):**
+   - Lookback window: 3 full calendar months prior + current month (90+ days).
+   - Query month-by-month with fresh short-lived MySQL connections + retry on `errno 2006/2013`.
+   - Default incremental mode skips re-querying historical days older than 3 days that already exist on disk with matching schema version; `--rebuild-all` forces full 3-month rebuild; prunes files older than lookback window.
+   - Update `.github/workflows/daily-update.yml` to commit & push `gp_data/` (`git add -A gp_data/`).
+3. **Frontend Date Range Picker (`gp_analysis_dashboard.html`):**
+   - Add a Date Range Bar (Start Date – End Date inputs + quick presets: วันล่าสุด / 7 วันล่าสุด / 30 วันล่าสุด / each available month / ทั้งหมด 3 เดือน).
+   - Smart hybrid loader uses `gp_data/months/YYYY-MM.json` for complete calendar months covered by `[start, end]` and `gp_data/days/YYYY-MM-DD.json` only for partial boundary days, caching fetched files in memory and aggregating client-side across all tabs (KPI, Store, Product, Trend, Festival, Minimart, Simulation, Audit, Branch 901, Executive Report).
+   - Replace hardcoded Thai month labels (`ก.ย. 69`, `มิถุนายน พ.ศ. 2569`) with dynamic labels matching the selected range.
+
+**Consequences:**
+- ✅ Never shows `฿0` on the 1st of the month (auto-defaults to latest month with data).
+- ✅ Any single day, custom date range, or full month across the last 3 months loads fast (<1–2s).
+- ✅ Daily GHA rebuilds only query the last 3 days + missing dates, keeping runtime fast and repo growth bounded.
+
+---
+
 ## [2026-07-11] Fix: silent MySQL disconnect in build_lost_product_data.py (Claude, Cowork)
 
 **Status:** Accepted (fix mirrors already-deployed pattern, applied directly at user's request)

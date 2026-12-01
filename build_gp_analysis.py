@@ -1,206 +1,566 @@
-"""build_gp_analysis.py — GP (Gross Profit) Analysis
-Store + Product + Monthly trend | MTD + last 3 months
+"""build_gp_analysis.py — GP (Gross Profit) Analysis (Schema v4: 3-Month Daily + Monthly Split)
+Store + Product + Daily/Monthly trend | Lookback 3 full months + current MTD
 
-Output: gp_analysis_data.json
+Outputs:
+  gp_data/meta.json              — master lookups, available_dates, monthly/daily summaries
+  gp_data/days/YYYY-MM-DD.json   — compact daily slices (incrementally cached)
+  gp_data/months/YYYY-MM.json    — pre-aggregated monthly rollups (same compact schema)
+  gp_analysis_data.json          — backward-compatible latest non-empty month snapshot
+
 Usage:
-  py build_gp_analysis.py              # build + push
-  py build_gp_analysis.py --no-push   # build only
-  py build_gp_analysis.py --months 6  # custom lookback
+  py build_gp_analysis.py                # incremental build + push
+  py build_gp_analysis.py --no-push      # incremental build only
+  py build_gp_analysis.py --rebuild-all --no-push  # full 3-month rebuild
+  py build_gp_analysis.py --months 3     # custom lookback months prior to current (default: 3)
 """
 
-import sys, os, json, argparse, traceback, gc
+import sys, os, json, argparse, traceback, gc, time
 from datetime import date, datetime, timedelta, timezone
 from collections import defaultdict
 
 try:
     import mysql.connector
 except ImportError:
-    print('ERROR: pip install mysql-connector-python'); sys.exit(1)
+    print('ERROR: pip install mysql-connector-python')
+    sys.exit(1)
 
 # ── config ────────────────────────────────────────────────────────────────────
-SCRIPT_DIR  = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_FILE = os.path.join(SCRIPT_DIR, 'gp_analysis_data.json')
-BUILT_BY    = 'antigravity-gemini-3-flash'
+SCRIPT_DIR   = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_FILE  = os.path.join(SCRIPT_DIR, 'gp_analysis_data.json')
+DATA_DIR     = os.path.join(SCRIPT_DIR, 'gp_data')
+DAYS_DIR     = os.path.join(DATA_DIR, 'days')
+MONTHS_DIR   = os.path.join(DATA_DIR, 'months')
+META_FILE    = os.path.join(DATA_DIR, 'meta.json')
+
+SCHEMA_VER   = 4
+BUILT_BY     = 'antigravity-gemini-4-neon'
 EXCLUDED_ITY = {'03', '12', '15', '20', '26'}  # Supply Use, อุปกรณ์ไฟฟ้า, สินทรัพย์, ค่าใช้จ่าย, สินค้าสมนาคุณ
+BKK_TZ       = timezone(timedelta(hours=7))
+
+RETRYABLE_ERRNOS = (2006, 2013, 2055, 1205, 1213)
+MAX_QUERY_RETRIES = 3
+RETRY_DELAY_SECS  = 4
 
 DB_PATHS = [
     os.path.join(SCRIPT_DIR, 'db_config.json'),
     r'F:\co work dashboard\db_config.json',
+    r'F:\วพม\server_config.json',
 ]
+
 
 def load_db_config():
     for p in DB_PATHS:
         if os.path.exists(p):
-            return json.load(open(p, encoding='utf-8'))
+            raw = json.load(open(p, encoding='utf-8'))
+            if 'db' in raw and isinstance(raw['db'], dict) and 'host' not in raw:
+                return raw['db']
+            return raw
     raise FileNotFoundError('db_config.json not found')
+
 
 def get_conn(cfg, database='data-lake'):
     return mysql.connector.connect(
-        host=cfg['host'], port=int(cfg.get('port', 13306)),
-        user=cfg['user'], password=cfg['password'],
-        database=database, charset='utf8mb3',
+        host=cfg['host'],
+        port=int(cfg.get('port', 13306)),
+        user=cfg['user'],
+        password=cfg['password'],
+        database=database,
+        charset='utf8mb3',
         connection_timeout=60,
     )
 
-# ── step 1: raw GP data from fact_sales ──────────────────────────────────────
-def query_gp_data(cfg, start_date):
-    """Returns list of (sotowhs, iprod, month_str, sales, cost, sku_disc, bill_disc) tuples."""
-    print(f'[1/4] Querying GP data from fact_sales (since {start_date}) ...')
-    conn = get_conn(cfg)
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT sotowhs, iprod,
-               CONCAT(YEAR(sodate), '-', LPAD(MONTH(sodate),2,'0')) as mo,
-               SUM(net_sales_amt) as sales,
-               SUM(total_cost) as cost,
-               SUM(soqty * sopricdisc) as sku_disc,
-               SUM(solineamt - net_sales_amt) as bill_disc,
-               SUM(soqty) as qty
-        FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
-        WHERE sodate >= %s
-          AND solinetype NOT IN ('C','R')
-          AND soretflag = 'N'
-          AND sotowhs >= '001' AND sotowhs <= '500'
-        GROUP BY sotowhs, iprod, mo
-    """, (start_date.isoformat(),))
-    rows = []
-    for sotowhs, iprod, mo, sales, cost, sku_disc, bill_disc, qty in cur:
-        mo_str = mo.decode() if isinstance(mo, (bytes, bytearray)) else str(mo)
-        rows.append((
-            str(sotowhs).zfill(3),
-            str(iprod),
-            mo_str,
-            float(sales) if sales else 0.0,
-            float(cost)  if cost  else 0.0,
-            float(sku_disc) if sku_disc else 0.0,
-            float(bill_disc) if bill_disc else 0.0,
-            float(qty) if qty else 0.0,
-        ))
-    cur.close(); conn.close()
-    print(f'  {len(rows):,} aggregated rows loaded')
-    return rows
 
-# ── step 2: dim lookups ──────────────────────────────────────────────────────
-def query_stores(cfg):
-    print('[2/4] Querying stores from dim_branch ...')
-    conn = get_conn(cfg)
-    cur = conn.cursor()
-    cur.execute("SELECT code, name, dm, rm FROM `data-lake`.dim_branch")
-    stores = {}
-    for code, name, dm, rm in cur:
+def run_with_retry(fn, *args, **kwargs):
+    last_err = None
+    for attempt in range(1, MAX_QUERY_RETRIES + 1):
         try:
-            n = int(str(code).strip())
-            stores[f'{n:03d}'] = {'name': name or '', 'dm': dm or '', 'rm': rm or ''}
-        except (ValueError, TypeError):
-            pass
-    cur.close(); conn.close()
+            return fn(*args, **kwargs)
+        except mysql.connector.Error as e:
+            last_err = e
+            if getattr(e, 'errno', None) in RETRYABLE_ERRNOS and attempt < MAX_QUERY_RETRIES:
+                print(f'  [retry {attempt}/{MAX_QUERY_RETRIES}] MySQL errno={e.errno}: {e.msg} — waiting {RETRY_DELAY_SECS}s ...')
+                time.sleep(RETRY_DELAY_SECS)
+                continue
+            raise
+    raise last_err
+
+
+def first_of_month_n_ago(ref_date, n_months):
+    total = ref_date.year * 12 + (ref_date.month - 1) - n_months
+    y, m = divmod(total, 12)
+    return date(y, m + 1, 1)
+
+
+def next_month_first(d):
+    if d.month == 12:
+        return date(d.year + 1, 1, 1)
+    return date(d.year, d.month + 1, 1)
+
+
+def r2(v):
+    """Round to 2 decimals; cast whole numbers to int to keep JSON compact."""
+    val = round(float(v or 0), 2)
+    if val == int(val):
+        return int(val)
+    return val
+
+
+def r1(v):
+    val = round(float(v or 0), 1)
+    if val == int(val):
+        return int(val)
+    return val
+
+
+def r0(v):
+    return int(round(float(v or 0)))
+
+
+def classify_anomaly_reason(sales, cost, qty, u_price, u_cost):
+    if sales == 0 and cost > 0:
+        return 'ยิงขาย 0 บาท (แจกฟรี 100%)'
+    if u_price > 0 and qty > 0 and (sales / (qty * u_price)) <= 0.55:
+        return 'ส่วนลดสูงเกินเกณฑ์ (>50%) ขายต่ำกว่าทุน'
+    if u_cost > u_price:
+        return 'ราคาทุนป้ายสูงกว่าราคาขายป้าย'
+    return 'ต้นทุนต่อหน่วยสูงกว่าราคาขาย'
+
+
+# ── step 1: dim lookups ──────────────────────────────────────────────────────
+def query_stores(cfg):
+    print('[1/5] Querying stores from dim_branch ...')
+    def _q():
+        conn = get_conn(cfg)
+        cur = conn.cursor()
+        cur.execute("SELECT code, name, dm, rm FROM `data-lake`.dim_branch")
+        stores = {}
+        for code, name, dm, rm in cur:
+            try:
+                n = int(str(code).strip())
+                stores[f'{n:03d}'] = {'name': name or '', 'dm': dm or '', 'rm': rm or ''}
+            except (ValueError, TypeError):
+                pass
+        cur.close()
+        conn.close()
+        return stores
+    stores = run_with_retry(_q)
     print(f'  {len(stores):,} stores')
     return stores
 
+
 def query_products(cfg):
-    print('[3/4] Querying products from dim_product + item_group + item_type ...')
-    conn = get_conn(cfg)
-    cur = conn.cursor()
-    cur.execute("SELECT iprod, idesc, igrcode, iacst, ipunit3 FROM `data-lake`.dim_product")
-    prods = {}
-    for iprod, idesc, igrcode, iacst, ipunit3 in cur:
-        prods[str(iprod)] = {
-            'name': idesc or '',
-            'group': str(igrcode or ''),
-            'cost': float(iacst or 0),
-            'price3': float(ipunit3 or 0)
-        }
-    cur.close(); conn.close()
+    print('[2/5] Querying products from dim_product + item_group + item_type + item_barcode ...')
+    def _q_prods():
+        conn = get_conn(cfg)
+        cur = conn.cursor()
+        cur.execute("SELECT iprod, idesc, igrcode, iacst, ipunit3 FROM `data-lake`.dim_product")
+        prods = {}
+        for iprod, idesc, igrcode, iacst, ipunit3 in cur:
+            prods[str(iprod)] = {
+                'name': idesc or '',
+                'group': str(igrcode or ''),
+                'cost': float(iacst or 0),
+                'price3': float(ipunit3 or 0),
+            }
+        cur.close()
+        conn.close()
+        return prods
 
-    # group names
-    conn2 = mysql.connector.connect(
-        host=cfg['host'], port=int(cfg.get('port', 13306)),
-        user=cfg['user'], password=cfg['password'],
-        database='MYPOS2018_CENTER', charset='utf8mb3', connection_timeout=30,
-    )
-    cur2 = conn2.cursor()
-    cur2.execute("SELECT igrcode, igrdesc FROM MYPOS2018_CENTER.item_group")
-    groups = {str(c): (d or '') for c, d in cur2}
-    cur2.execute("SELECT itycode, itydesc FROM MYPOS2018_CENTER.item_type")
-    types = {str(c): (d or '') for c, d in cur2}
+    def _q_center():
+        conn2 = get_conn(cfg, database='MYPOS2018_CENTER')
+        cur2 = conn2.cursor()
+        cur2.execute("SELECT igrcode, igrdesc FROM MYPOS2018_CENTER.item_group")
+        groups = {str(c): (d or '') for c, d in cur2}
+        cur2.execute("SELECT itycode, itydesc FROM MYPOS2018_CENTER.item_type")
+        types = {str(c): (d or '') for c, d in cur2}
+        cur2.execute("SELECT barcode, parcode FROM MYPOS2018_CENTER.item_barcode WHERE baractive = 'Y'")
+        barcodes = {str(b): str(p) for b, p in cur2}
+        cur2.close()
+        conn2.close()
+        return groups, types, barcodes
 
-    # barcode -> master iprod mapping
-    cur2.execute("SELECT barcode, parcode FROM MYPOS2018_CENTER.item_barcode WHERE baractive = 'Y'")
-    barcodes = {str(b): str(p) for b, p in cur2}
-    cur2.close(); conn2.close()
-
+    prods = run_with_retry(_q_prods)
+    groups, types, barcodes = run_with_retry(_q_center)
     print(f'  {len(prods):,} products, {len(groups):,} groups, {len(types):,} types, {len(barcodes):,} barcodes')
     return prods, groups, types, barcodes
 
-# ── step 3: aggregate ────────────────────────────────────────────────────────
+
+# ── step 2: chunked daily queries ────────────────────────────────────────────
+def query_daily_gp_range(cfg, d_start, d_end_excl):
+    """Returns list of (dt_str, sotowhs, iprod, sales, cost, sku_disc, bill_disc, qty)."""
+    def _q():
+        conn = get_conn(cfg)
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as dt,
+                   sotowhs, iprod,
+                   SUM(net_sales_amt) as sales,
+                   SUM(total_cost) as cost,
+                   SUM(soqty * sopricdisc) as sku_disc,
+                   SUM(solineamt - net_sales_amt) as bill_disc,
+                   SUM(soqty) as qty
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sodate >= %s AND sodate < %s
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+              AND sotowhs >= '001' AND sotowhs <= '500'
+            GROUP BY dt, sotowhs, iprod
+        """, (d_start.isoformat(), d_end_excl.isoformat()))
+        rows = []
+        for dt, sotowhs, iprod, sales, cost, sku_disc, bill_disc, qty in cur:
+            dt_str = dt.decode() if isinstance(dt, (bytes, bytearray)) else str(dt)
+            rows.append((
+                dt_str,
+                str(sotowhs).zfill(3),
+                str(iprod),
+                float(sales) if sales else 0.0,
+                float(cost) if cost else 0.0,
+                float(sku_disc) if sku_disc else 0.0,
+                float(bill_disc) if bill_disc else 0.0,
+                float(qty) if qty else 0.0,
+            ))
+        cur.close()
+        conn.close()
+        return rows
+    return run_with_retry(_q)
 
 
-def query_anomalies(cfg, current_month, prods, stores, barcode_to_parcode, groups):
-    print('  Querying transaction anomalies from fact_sales (excluding branch 901) ...')
-    conn = get_conn(cfg)
-    cur = conn.cursor(dictionary=True)
-    month_start = current_month + '-01'
-    cur.execute("""
-        SELECT sono, DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sotowhs, iprod,
-               soqty, sopricunit, solineamt, socstunit, total_cost,
-               (total_cost - solineamt) as loss
-        FROM `data-lake`.fact_sales
-        WHERE sodate >= %s
-          AND sotowhs != '901'
-          AND total_cost > solineamt
-          AND soqty > 0
-          AND solinetype NOT IN ('C','R')
-          AND soretflag = 'N'
-        ORDER BY (total_cost - solineamt) DESC
-        LIMIT 250
-    """, (month_start,))
-    raw_tx = cur.fetchall()
-    cur.close(); conn.close()
+def query_daily_anomalies_range(cfg, d_start, d_end_excl, barcodes):
+    """Returns dict[dt_str] -> list of compact anomaly rows (top 40 per day by loss)."""
+    def _q():
+        conn = get_conn(cfg)
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sono, sotowhs, iprod,
+                   soqty, sopricunit, solineamt, socstunit, total_cost,
+                   (total_cost - solineamt) as loss
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sodate >= %s AND sodate < %s
+              AND sotowhs != '901'
+              AND total_cost > solineamt
+              AND soqty > 0
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+            ORDER BY sodate, (total_cost - solineamt) DESC
+        """, (d_start.isoformat(), d_end_excl.isoformat()))
+        raw = cur.fetchall()
+        cur.close()
+        conn.close()
+        return raw
 
-    tx_list = []
-    for r in raw_tx:
+    raw = run_with_retry(_q)
+    by_day = defaultdict(list)
+    for r in raw:
+        dt = str(r['sodate'])
+        if len(by_day[dt]) >= 40:
+            continue
         ip = str(r['iprod'])
         whs = str(r['sotowhs']).zfill(3)
-        p_info = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า', 'group': ''})
-        s_info = stores.get(whs, {'name': f'สาขา {whs}', 'dm': '', 'rm': ''})
-        parcode = barcode_to_parcode.get(ip, ip)
-        
+        parcode = barcodes.get(ip, ip)
         qty = float(r['soqty'] or 0)
         u_price = float(r['sopricunit'] or 0)
         u_cost = float(r['socstunit'] or 0)
         sales = float(r['solineamt'] or 0)
         cost = float(r['total_cost'] or 0)
         loss = cost - sales
-        
-        reason = "ต้นทุนต่อหน่วยสูงกว่าราคาขาย"
-        if sales == 0 and cost > 0:
-            reason = "ยิงขาย 0 บาท (แจกฟรี 100%)"
-        elif u_price > 0 and (sales / (qty * u_price)) <= 0.55:
-            reason = "ส่วนลดสูงเกินเกณฑ์ (>50%) ขายต่ำกว่าทุน"
-        elif u_cost > u_price:
-            reason = "ราคาทุนป้ายสูงกว่าราคาขายป้าย"
-            
-        tx_list.append({
-            'sono': str(r['sono']),
-            'sodate': str(r['sodate']),
-            'branch_code': whs,
-            'branch_name': s_info['name'],
-            'dm': s_info['dm'],
-            'rm': s_info['rm'],
-            'iprod': ip,
-            'parcode': parcode,
-            'name': p_info['name'],
-            'qty': qty,
-            'u_price': round(u_price, 2),
-            'u_cost': round(u_cost, 2),
-            'disc': round(max(0.0, (qty * u_price) - sales), 2),
-            'sales': round(sales, 2),
-            'cost': round(cost, 2),
-            'loss': round(loss, 2),
-            'reason': reason
-        })
+        disc = max(0.0, (qty * u_price) - sales)
+        reason = classify_anomaly_reason(sales, cost, qty, u_price, u_cost)
+        # compact: [sono, sodate, whs, iprod, parcode, qty, u_price, u_cost, disc, sales, cost, loss, reason]
+        by_day[dt].append([
+            str(r['sono']), dt, whs, ip, parcode,
+            r2(qty), r2(u_price), r2(u_cost), r2(disc),
+            r2(sales), r2(cost), r2(loss), reason,
+        ])
+    return by_day
 
-    # Master cost > Price 3
+
+def query_branch_901_daily_range(cfg, d_start, d_end_excl, barcodes):
+    """Returns (b9p_by_day, b9a_by_day) for Branch 901."""
+    def _q():
+        conn = get_conn(cfg)
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as dt,
+                   iprod,
+                   SUM(soqty) as qty,
+                   SUM(net_sales_amt) as sales,
+                   SUM(total_cost) as cost
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sodate >= %s AND sodate < %s
+              AND sotowhs = '901'
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+            GROUP BY dt, iprod
+            ORDER BY dt, sales DESC
+        """, (d_start.isoformat(), d_end_excl.isoformat()))
+        prods_raw = cur.fetchall()
+
+        cur.execute("""
+            SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sono, iprod,
+                   soqty, sopricunit, solineamt, socstunit, total_cost,
+                   (total_cost - solineamt) as loss
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sodate >= %s AND sodate < %s
+              AND sotowhs = '901'
+              AND total_cost > solineamt
+              AND soqty > 0
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+            ORDER BY sodate, (total_cost - solineamt) DESC
+        """, (d_start.isoformat(), d_end_excl.isoformat()))
+        anom_raw = cur.fetchall()
+        cur.close()
+        conn.close()
+        return prods_raw, anom_raw
+
+    prods_raw, anom_raw = run_with_retry(_q)
+    b9p_by_day = defaultdict(list)
+    for r in prods_raw:
+        dt = str(r['dt'])
+        if len(b9p_by_day[dt]) >= 80:
+            continue
+        ip = str(r['iprod'])
+        b9p_by_day[dt].append([
+            ip, barcodes.get(ip, ip),
+            r0(r['qty']), r2(r['sales']), r2(r['cost']),
+        ])
+
+    b9a_by_day = defaultdict(list)
+    for a in anom_raw:
+        dt = str(a['sodate'])
+        if len(b9a_by_day[dt]) >= 30:
+            continue
+        ip = str(a['iprod'])
+        u_p = float(a['sopricunit'] or 0)
+        u_c = float(a['socstunit'] or 0)
+        s = float(a['solineamt'] or 0)
+        c = float(a['total_cost'] or 0)
+        q = float(a['soqty'] or 0)
+        disc = max(0.0, (q * u_p) - s)
+        reason = classify_anomaly_reason(s, c, q, u_p, u_c)
+        # compact: [sono, sodate, iprod, parcode, qty, u_price, u_cost, disc, sales, cost, loss, reason]
+        b9a_by_day[dt].append([
+            str(a['sono']), dt, ip, barcodes.get(ip, ip),
+            r2(q), r2(u_p), r2(u_c), r2(disc),
+            r2(s), r2(c), r2(c - s), reason,
+        ])
+    return b9p_by_day, b9a_by_day
+
+
+def query_branch_901_monthly(cfg, start_date):
+    def _q():
+        conn = get_conn(cfg)
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""
+            SELECT
+                CONCAT(YEAR(sodate), '-', LPAD(MONTH(sodate),2,'0')) as mo,
+                SUM(net_sales_amt) as sales,
+                SUM(total_cost) as cost,
+                SUM(soqty * sopricdisc) as sku_disc,
+                SUM(solineamt - net_sales_amt) as bill_disc,
+                SUM(soqty) as qty,
+                (SUM(net_sales_amt) - SUM(total_cost)) as gp,
+                ((SUM(net_sales_amt) - SUM(total_cost)) / NULLIF(SUM(net_sales_amt), 0) * 100) as gp_pct,
+                COUNT(*) as tx_cnt
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sotowhs = '901'
+              AND sodate >= %s
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+            GROUP BY mo
+            ORDER BY mo
+        """, (start_date.isoformat(),))
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return rows
+
+    rows = run_with_retry(_q)
+    monthly = []
+    for m in rows:
+        mo = m['mo'].decode() if isinstance(m['mo'], (bytes, bytearray)) else str(m['mo'])
+        monthly.append({
+            'month': mo,
+            'sales': round(float(m['sales'] or 0), 2),
+            'cost': round(float(m['cost'] or 0), 2),
+            'sku_disc': round(float(m['sku_disc'] or 0), 2),
+            'bill_disc': round(float(m['bill_disc'] or 0), 2),
+            'qty': round(float(m['qty'] or 0), 0),
+            'gp': round(float(m['gp'] or 0), 2),
+            'gp_pct': round(float(m['gp_pct'] or 0), 1),
+            'tx_cnt': int(m['tx_cnt'] or 0),
+        })
+    return monthly
+
+
+# ── step 3: build compact day chunk ──────────────────────────────────────────
+def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
+    """Aggregate resolved rows for a single date into compact schema v4 chunk."""
+    store_agg = defaultdict(lambda: [0.0, 0.0, 0.0])  # sales, cost, disc
+    prod_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])  # qty, sales, cost, sku_disc, bill_disc
+    ps_agg    = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))  # sales, cost, qty
+
+    for _, whs, iprod, sales, cost, sd, bd, qty in day_rows:
+        master = iprod
+        if iprod not in prods and iprod in barcodes:
+            master = barcodes[iprod]
+        pi = prods.get(master, {})
+        ty = pi.get('group', '')[:2]
+        if ty in EXCLUDED_ITY:
+            continue
+
+        sa = store_agg[whs]
+        sa[0] += sales
+        sa[1] += cost
+        sa[2] += (sd + bd)
+
+        pa = prod_agg[master]
+        pa[0] += qty
+        pa[1] += sales
+        pa[2] += cost
+        pa[3] += sd
+        pa[4] += bd
+
+        psa = ps_agg[master][whs]
+        psa[0] += sales
+        psa[1] += cost
+        psa[2] += qty
+
+    if not store_agg and not prod_agg:
+        return None
+
+    tot_s = sum(v[0] for v in store_agg.values())
+    tot_c = sum(v[1] for v in store_agg.values())
+    tot_d = sum(v[2] for v in store_agg.values())
+    tot_g = tot_s - tot_c
+    tot_p = (tot_g / tot_s * 100.0) if tot_s else 0.0
+
+    s_list = [[whs, r2(v[0]), r2(v[1]), r2(v[2])] for whs, v in sorted(store_agg.items())]
+    p_list = [[ip, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4])] for ip, v in sorted(prod_agg.items())]
+
+    # Product x Store detail for low-GP (<20%) or Cat 22 Festival (so RM/DM drill-down works across ranges)
+    ps_out = {}
+    for ip, smap in ps_agg.items():
+        pa = prod_agg[ip]
+        ty = prods.get(ip, {}).get('group', '')[:2]
+        pgp = ((pa[1] - pa[2]) / pa[1] * 100.0) if pa[1] > 0 else -999.0
+        if pgp >= 20.0 and ty != '22':
+            continue
+        detail = [[whs, r2(v[0]), r2(v[1]), r0(v[2])] for whs, v in smap.items()]
+        detail.sort(key=lambda x: x[1], reverse=True)
+        ps_out[ip] = detail
+
+    # Festival Category 22 stores
+    fest_map = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0])  # qty, sales, cost, disc, gp, skus
+    for ip, smap in ps_agg.items():
+        if prods.get(ip, {}).get('group', '')[:2] != '22':
+            continue
+        pa = prod_agg[ip]
+        p_cost = pa[2]
+        p_disc = pa[3] + pa[4]
+        disc_ratio = (p_disc / p_cost) if p_cost > 0 else 1.82
+        for whs, v in smap.items():
+            st = fest_map[whs]
+            st[0] += v[2]
+            st[1] += v[0]
+            st[2] += v[1]
+            st[3] += (v[1] * disc_ratio)
+            st[4] += (v[0] - v[1])
+            st[5] += 1
+
+    fs_list = [[whs, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), v[5]] for whs, v in sorted(fest_map.items())]
+
+    return {
+        'v': SCHEMA_VER,
+        'id': dt_str,
+        'days': 1,
+        'sum': [r2(tot_s), r2(tot_d), r2(tot_c), r2(tot_g), r1(tot_p), len(s_list), len(p_list)],
+        's': s_list,
+        'p': p_list,
+        'ps': ps_out,
+        'fs': fs_list,
+        'an': anoms or [],
+        'b9p': b9p or [],
+        'b9a': b9a or [],
+    }
+
+
+def merge_day_chunks_to_month(mo_str, day_chunks, prods):
+    """Merge a list of compact day chunks into one compact monthly rollup chunk (exact same schema)."""
+    store_agg = defaultdict(lambda: [0.0, 0.0, 0.0])
+    prod_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    ps_agg    = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    fest_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0])
+    all_an    = []
+    b9p_agg   = {}  # iprod -> [parcode, qty, sales, cost]
+    all_b9a   = []
+
+    for ch in day_chunks:
+        for whs, s, c, d in ch.get('s', []):
+            st = store_agg[whs]
+            st[0] += s; st[1] += c; st[2] += d
+        for ip, q, s, c, sd, bd in ch.get('p', []):
+            pa = prod_agg[ip]
+            pa[0] += q; pa[1] += s; pa[2] += c; pa[3] += sd; pa[4] += bd
+        for ip, rows in ch.get('ps', {}).items():
+            pmap = ps_agg[ip]
+            for whs, s, c, q in rows:
+                psa = pmap[whs]
+                psa[0] += s; psa[1] += c; psa[2] += q
+        for whs, q, s, c, d, g, skus in ch.get('fs', []):
+            ft = fest_agg[whs]
+            ft[0] += q; ft[1] += s; ft[2] += c; ft[3] += d; ft[4] += g; ft[5] = max(ft[5], skus)
+        all_an.extend(ch.get('an', []))
+        for ip, pc, q, s, c in ch.get('b9p', []):
+            if ip not in b9p_agg:
+                b9p_agg[ip] = [pc, 0.0, 0.0, 0.0]
+            b9p_agg[ip][1] += q; b9p_agg[ip][2] += s; b9p_agg[ip][3] += c
+        all_b9a.extend(ch.get('b9a', []))
+
+    tot_s = sum(v[0] for v in store_agg.values())
+    tot_c = sum(v[1] for v in store_agg.values())
+    tot_d = sum(v[2] for v in store_agg.values())
+    tot_g = tot_s - tot_c
+    tot_p = (tot_g / tot_s * 100.0) if tot_s else 0.0
+
+    s_list = [[whs, r2(v[0]), r2(v[1]), r2(v[2])] for whs, v in sorted(store_agg.items())]
+    p_list = [[ip, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4])] for ip, v in sorted(prod_agg.items())]
+
+    ps_out = {}
+    for ip, smap in ps_agg.items():
+        pa = prod_agg.get(ip)
+        ty = prods.get(ip, {}).get('group', '')[:2]
+        if pa and pa[1] > 0:
+            pgp = (pa[1] - pa[2]) / pa[1] * 100.0
+            if pgp >= 15.0 and ty != '22':
+                continue
+        detail = [[whs, r2(v[0]), r2(v[1]), r0(v[2])] for whs, v in smap.items()]
+        detail.sort(key=lambda x: x[1], reverse=True)
+        ps_out[ip] = detail
+
+    fs_list = [[whs, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), v[5]] for whs, v in sorted(fest_agg.items())]
+
+    all_an.sort(key=lambda x: x[11], reverse=True)
+    b9p_list = [[ip, v[0], r0(v[1]), r2(v[2]), r2(v[3])] for ip, v in b9p_agg.items()]
+    b9p_list.sort(key=lambda x: x[3], reverse=True)
+    all_b9a.sort(key=lambda x: x[10], reverse=True)
+
+    return {
+        'v': SCHEMA_VER,
+        'id': mo_str,
+        'days': len(day_chunks),
+        'sum': [r2(tot_s), r2(tot_d), r2(tot_c), r2(tot_g), r1(tot_p), len(s_list), len(p_list)],
+        's': s_list,
+        'p': p_list,
+        'ps': ps_out,
+        'fs': fs_list,
+        'an': all_an[:250],
+        'b9p': b9p_list[:100],
+        'b9a': all_b9a[:100],
+    }
+
+
+def build_master_cost_over_price(prods, barcodes, groups):
     master_list = []
     for ip, p in prods.items():
         c = p.get('cost', 0)
@@ -210,408 +570,164 @@ def query_anomalies(cfg, current_month, prods, stores, barcode_to_parcode, group
             grp_name = groups.get(grp_code, grp_code)
             master_list.append({
                 'iprod': ip,
-                'parcode': barcode_to_parcode.get(ip, ip),
+                'parcode': barcodes.get(ip, ip),
                 'name': p.get('name', ''),
                 'group': grp_code,
                 'group_name': grp_name,
                 'cost': round(c, 2),
                 'price3': round(pr3, 2),
                 'diff': round(c - pr3, 2),
-                'diff_pct': round((c - pr3) / pr3 * 100, 1)
+                'diff_pct': round((c - pr3) / pr3 * 100, 1),
             })
     master_list.sort(key=lambda x: x['diff'], reverse=True)
+    return master_list[:150]
 
-    print(f'    {len(tx_list):,} retail transaction anomalies, {len(master_list):,} master cost>price3 items')
-    return {
-        'transactions': tx_list,
-        'master_cost_over_price': master_list[:150]
-    }
 
-def query_branch_901(cfg, current_month, prods, barcode_to_parcode, groups):
-    print('  Querying Branch 901 dedicated data ...')
-    conn = get_conn(cfg)
-    cur = conn.cursor(dictionary=True)
-    
-    # 1. Monthly Performance
-    cur.execute("""
-        SELECT 
-            CONCAT(YEAR(sodate), '-', LPAD(MONTH(sodate),2,'0')) as mo,
-            SUM(net_sales_amt) as sales,
-            SUM(total_cost) as cost,
-            SUM(soqty * sopricdisc) as sku_disc,
-            SUM(solineamt - net_sales_amt) as bill_disc,
-            SUM(soqty) as qty,
-            (SUM(net_sales_amt) - SUM(total_cost)) as gp,
-            ((SUM(net_sales_amt) - SUM(total_cost)) / SUM(net_sales_amt) * 100) as gp_pct,
-            COUNT(*) as tx_cnt
-        FROM `data-lake`.fact_sales
-        WHERE sotowhs = '901'
-          AND sodate >= '2026-08-01'
-          AND solinetype NOT IN ('C','R')
-          AND soretflag = 'N'
-        GROUP BY mo
-        ORDER BY mo
-    """)
-    monthly_rows = cur.fetchall()
-    monthly = []
-    for m in monthly_rows:
-        monthly.append({
-            'month': m['mo'],
-            'sales': round(float(m['sales'] or 0), 2),
-            'cost': round(float(m['cost'] or 0), 2),
-            'sku_disc': round(float(m['sku_disc'] or 0), 2),
-            'bill_disc': round(float(m['bill_disc'] or 0), 2),
-            'qty': round(float(m['qty'] or 0), 0),
-            'gp': round(float(m['gp'] or 0), 2),
-            'gp_pct': round(float(m['gp_pct'] or 0), 1),
-            'tx_cnt': int(m['tx_cnt'] or 0)
-        })
-
-    # 2. Top products MTD
-    month_start = current_month + '-01'
-    cur.execute("""
-        SELECT 
-            iprod,
-            SUM(soqty) as qty,
-            SUM(net_sales_amt) as sales,
-            SUM(total_cost) as cost,
-            (SUM(net_sales_amt) - SUM(total_cost)) as gp,
-            ((SUM(net_sales_amt) - SUM(total_cost)) / SUM(net_sales_amt) * 100) as gp_pct
-        FROM `data-lake`.fact_sales
-        WHERE sotowhs = '901'
-          AND sodate >= %s
-          AND solinetype NOT IN ('C','R')
-          AND soretflag = 'N'
-        GROUP BY iprod
-        ORDER BY sales DESC
-        LIMIT 100
-    """, (month_start,))
-    prod_rows = cur.fetchall()
-    top_prods = []
-    for r in prod_rows:
-        ip = str(r['iprod'])
-        p_info = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า', 'group': ''})
-        grp_code = p_info.get('group', '')
-        top_prods.append({
-            'iprod': ip,
-            'parcode': barcode_to_parcode.get(ip, ip),
-            'name': p_info.get('name', ''),
-            'group_name': groups.get(grp_code, grp_code),
-            'qty': round(float(r['qty'] or 0), 0),
-            'sales': round(float(r['sales'] or 0), 2),
-            'cost': round(float(r['cost'] or 0), 2),
-            'gp': round(float(r['gp'] or 0), 2),
-            'gp_pct': round(float(r['gp_pct'] or 0), 1)
-        })
-
-    # 3. Anomalies at 901
-    cur.execute("""
-        SELECT sono, DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sotowhs, iprod,
-               soqty, sopricunit, solineamt, socstunit, total_cost,
-               (total_cost - solineamt) as loss
-        FROM `data-lake`.fact_sales
-        WHERE sotowhs = '901'
-          AND sodate >= %s
-          AND total_cost > solineamt
-          AND soqty > 0
-          AND solinetype NOT IN ('C','R')
-          AND soretflag = 'N'
-        ORDER BY (total_cost - solineamt) DESC
-        LIMIT 100
-    """, (month_start,))
-    anom_rows = cur.fetchall()
-    anomalies_901 = []
-    for a in anom_rows:
-        ip = str(a['iprod'])
-        p_info = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า', 'group': ''})
-        u_p = float(a['sopricunit'] or 0)
-        u_c = float(a['socstunit'] or 0)
-        s = float(a['solineamt'] or 0)
-        c = float(a['total_cost'] or 0)
-        q = float(a['soqty'] or 0)
-        
-        reason = "ต้นทุนต่อหน่วยสูงกว่าราคาขาย"
-        if s == 0 and c > 0:
-            reason = "ยิงขาย 0 บาท (แจกฟรี 100%)"
-        elif u_p > 0 and (s / (q * u_p)) <= 0.55:
-            reason = "ส่วนลดสูงเกินเกณฑ์ (>50%) ขายต่ำกว่าทุน"
-        elif u_c > u_p:
-            reason = "ราคาทุนป้ายสูงกว่าราคาขายป้าย"
-
-        anomalies_901.append({
-            'sono': str(a['sono']),
-            'sodate': str(a['sodate']),
-            'iprod': ip,
-            'parcode': barcode_to_parcode.get(ip, ip),
-            'name': p_info.get('name', ''),
-            'qty': q,
-            'u_price': round(u_p, 2),
-            'u_cost': round(u_c, 2),
-            'disc': round(max(0.0, (q * u_p) - s), 2),
-            'sales': round(s, 2),
-            'cost': round(c, 2),
-            'loss': round(c - s, 2),
-            'reason': reason
-        })
-
-    cur.close(); conn.close()
-    print(f'    Branch 901: {len(monthly)} months, {len(top_prods)} top products, {len(anomalies_901)} anomalies')
-    return {
-        'monthly': monthly,
-        'products_mtd': top_prods,
-        'anomalies': anomalies_901
-    }
-
-def build_json(rows, stores, prods, groups, types, barcodes, months, current_month, days_elapsed, cfg=None):
-    print('[4/4] Building gp_analysis_data.json ...')
-
-    # ── resolve barcodes -> master iprod & filter excluded types ──────────────
-    resolved_rows = []
-    barcode_resolved = 0
-    excluded_type = 0
-    for whs, iprod, mo, sales, cost, sd, bd, qty in rows:
-        # resolve barcode to master product code
-        master = iprod
-        if iprod not in prods and iprod in barcodes:
-            master = barcodes[iprod]
-            barcode_resolved += 1
-        # filter excluded item types
-        pi = prods.get(master, {})
-        ty = pi.get('group', '')[:2]
-        if ty in EXCLUDED_ITY:
-            excluded_type += 1
-            continue
-        resolved_rows.append((whs, master, mo, sales, cost, sd, bd, qty))
-    print(f'  barcode->master resolved: {barcode_resolved:,}, excluded types: {excluded_type:,}, kept: {len(resolved_rows):,}')
-    rows = resolved_rows
-
-    # ── monthly totals ────────────────────────────────────────────────────────
-    monthly = defaultdict(lambda: {'sales': 0, 'cost': 0, 'disc': 0})
-    for whs, iprod, mo, sales, cost, sd, bd, qty in rows:
-        monthly[mo]['sales'] += sales
-        monthly[mo]['cost']  += cost
-        monthly[mo]['disc']  += sd + bd
-
-    monthly_list = []
-    for mo in sorted(monthly.keys()):
-        m = monthly[mo]
-        gp = m['sales'] - m['cost']
-        monthly_list.append({
-            'month':  mo,
-            'sales':  round(m['sales'], 2),
-            'cost':   round(m['cost'],  2),
-            'disc':   round(m['disc'],  2),
-            'gp':     round(gp, 2),
-            'gp_pct': round(gp / m['sales'] * 100, 1) if m['sales'] else 0,
-            'is_mtd': mo == current_month,
-        })
-
-    # ── store aggregation (current month only for MTD view) ───────────────────
-    store_agg = defaultdict(lambda: {'sales': 0, 'cost': 0, 'disc': 0})
-    store_all = defaultdict(lambda: defaultdict(lambda: {'sales': 0, 'cost': 0}))
-    for whs, iprod, mo, sales, cost, sd, bd, qty in rows:
-        store_all[whs][mo]['sales'] += sales
-        store_all[whs][mo]['cost']  += cost
-        if mo == current_month:
-            store_agg[whs]['sales'] += sales
-            store_agg[whs]['cost']  += cost
-            store_agg[whs]['disc']  += sd + bd
-
+def expand_chunk_to_legacy_payload(chunk, meta_obj, stores, prods, groups, types, b901_monthly, master_over):
+    """Build backward-compatible gp_analysis_data.json from the default (latest non-empty) month chunk."""
+    s_sum = chunk['sum']
     store_list = []
-    for whs in sorted(store_agg.keys()):
-        s = store_agg[whs]
+    for whs, sales, cost, disc in chunk['s']:
         si = stores.get(whs, {})
-        gp = s['sales'] - s['cost']
-        # monthly trend per store
-        trend = []
-        for mo in sorted(store_all[whs].keys()):
-            sm = store_all[whs][mo]
-            sgp = sm['sales'] - sm['cost']
-            trend.append({
-                'month': mo,
-                'sales': round(sm['sales'], 2),
-                'cost':  round(sm['cost'],  2),
-                'gp':    round(sgp, 2),
-                'gp_pct': round(sgp / sm['sales'] * 100, 1) if sm['sales'] else 0,
-            })
+        gp = sales - cost
         store_list.append({
-            'code':     whs,
-            'name':     si.get('name', ''),
-            'dm':       si.get('dm', ''),
-            'rm':       si.get('rm', ''),
-            'sales':    round(s['sales'], 2),
-            'cost':     round(s['cost'],  2),
-            'disc':     round(s['disc'],  2),
-            'gp':       round(gp, 2),
-            'gp_pct':   round(gp / s['sales'] * 100, 1) if s['sales'] else 0,
-            'trend':    trend,
+            'code': whs,
+            'name': si.get('name', ''),
+            'dm': si.get('dm', ''),
+            'rm': si.get('rm', ''),
+            'sales': round(sales, 2),
+            'cost': round(cost, 2),
+            'disc': round(disc, 2),
+            'gp': round(gp, 2),
+            'gp_pct': round(gp / sales * 100, 1) if sales else 0,
+            'trend': [],
         })
-    store_list.sort(key=lambda x: x['gp_pct'])  # worst GP% first
-
-    # ── product aggregation (current month MTD) ──────────────────────────────
-    prod_agg = defaultdict(lambda: {'sales': 0, 'cost': 0, 'sku_disc': 0, 'bill_disc': 0, 'qty': 0})
-    for whs, iprod, mo, sales, cost, sd, bd, qty in rows:
-        if mo == current_month:
-            prod_agg[iprod]['sales']     += sales
-            prod_agg[iprod]['cost']      += cost
-            prod_agg[iprod]['sku_disc']  += sd
-            prod_agg[iprod]['bill_disc'] += bd
-            prod_agg[iprod]['qty']       += qty
+    store_list.sort(key=lambda x: x['gp_pct'])
 
     prod_list = []
-    for iprod in sorted(prod_agg.keys(), key=lambda k: prod_agg[k]['sales'] - prod_agg[k]['cost']):
-        p = prod_agg[iprod]
-        pi = prods.get(iprod, {})
-        gr_code = pi.get('group', '')
-        ty_code = gr_code[:2]
-        gp = p['sales'] - p['cost']
-        disc = p['sku_disc'] + p['bill_disc']
+    for ip, qty, sales, cost, sd, bd in chunk['p']:
+        pi = prods.get(ip, {})
+        gr = pi.get('group', '')
+        ty = gr[:2]
+        gp = sales - cost
+        disc = sd + bd
         prod_list.append({
-            'iprod':      iprod,
-            'name':       pi.get('name', ''),
-            'group':      gr_code,
-            'group_name': groups.get(gr_code, ''),
-            'type_code':  ty_code,
-            'type_name':  types.get(ty_code, ''),
-            'qty':        round(p['qty'], 0),
-            'sales':      round(p['sales'], 2),
-            'cost':       round(p['cost'],  2),
-            'disc':       round(disc, 2),
-            'sku_disc':   round(p['sku_disc'], 2),
-            'bill_disc':  round(p['bill_disc'], 2),
-            'gp':         round(gp, 2),
-            'gp_pct':     round(gp / p['sales'] * 100, 1) if p['sales'] else 0,
+            'iprod': ip,
+            'name': pi.get('name', ''),
+            'group': gr,
+            'group_name': groups.get(gr, ''),
+            'type_code': ty,
+            'type_name': types.get(ty, ''),
+            'qty': qty,
+            'sales': round(sales, 2),
+            'cost': round(cost, 2),
+            'disc': round(disc, 2),
+            'sku_disc': round(sd, 2),
+            'bill_disc': round(bd, 2),
+            'gp': round(gp, 2),
+            'gp_pct': round(gp / sales * 100, 1) if sales else 0,
         })
-    # sort by GP% ascending (worst first)
     prod_list.sort(key=lambda x: x['gp_pct'])
 
-    # ── product × store breakdown (current month MTD) ────────────────────────
-    ps_agg = defaultdict(lambda: defaultdict(lambda: {'sales': 0, 'cost': 0, 'qty': 0}))
-    for whs, iprod, mo, sales, cost, sd, bd, qty in rows:
-        if mo == current_month:
-            ps_agg[iprod][whs]['sales'] += sales
-            ps_agg[iprod][whs]['cost']  += cost
-            ps_agg[iprod][whs]['qty']   += qty
-
     prod_stores = {}
-    for iprod, stores_data in ps_agg.items():
-        # include store detail for products with GP% < 15% (low/negative margin)
-        pa = prod_agg.get(iprod)
-        if pa and pa['sales'] > 0:
-            pgp_pct = (pa['sales'] - pa['cost']) / pa['sales'] * 100
-            if pgp_pct >= 15:
-                continue
+    for ip, rows in chunk['ps'].items():
         detail = []
-        for whs, v in stores_data.items():
+        for whs, sales, cost, qty in rows:
             si = stores.get(whs, {})
-            gp = v['sales'] - v['cost']
+            gp = sales - cost
             detail.append({
-                'c': whs,
-                'n': si.get('name', ''),
-                's': round(v['sales'], 2),
-                'k': round(v['cost'], 2),
-                'g': round(gp, 2),
-                'p': round(gp / v['sales'] * 100, 1) if v['sales'] else 0,
-                'q': round(v['qty'], 0),
+                'c': whs, 'n': si.get('name', ''),
+                's': round(sales, 2), 'k': round(cost, 2),
+                'g': round(gp, 2), 'p': round(gp / sales * 100, 1) if sales else 0,
+                'q': qty,
             })
-        detail.sort(key=lambda x: x['s'], reverse=True)
-        prod_stores[iprod] = detail
+        prod_stores[ip] = detail
 
-    print(f'  prod_stores: {len(prod_stores)} products with store detail (of {len(ps_agg)} total)')
+    fest_list = []
+    for whs, qty, sales, cost, disc, gp, skus in chunk['fs']:
+        si = stores.get(whs, {})
+        fest_list.append({
+            'code': whs, 'name': si.get('name', ''), 'dm': si.get('dm', ''), 'rm': si.get('rm', ''),
+            'qty': qty, 'sales': round(sales, 2), 'cost': round(cost, 2),
+            'disc': round(disc, 2), 'gp': round(gp, 2), 'skus': skus,
+        })
+    fest_list.sort(key=lambda x: x['gp'])
 
-    # ── summary ──────────────────────────────────────────────────────────────
-    mtd = monthly.get(current_month, {'sales': 0, 'cost': 0, 'disc': 0})
-    mtd_gp = mtd['sales'] - mtd['cost']
+    an_list = []
+    for row in chunk['an']:
+        sono, dt, whs, ip, pc, qty, u_p, u_c, disc, sales, cost, loss, reason = row
+        si = stores.get(whs, {'name': f'สาขา {whs}', 'dm': '', 'rm': ''})
+        pi = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า'})
+        an_list.append({
+            'sono': sono, 'sodate': dt, 'branch_code': whs, 'branch_name': si['name'],
+            'dm': si['dm'], 'rm': si['rm'], 'iprod': ip, 'parcode': pc, 'name': pi['name'],
+            'qty': qty, 'u_price': u_p, 'u_cost': u_c, 'disc': disc,
+            'sales': sales, 'cost': cost, 'loss': loss, 'reason': reason,
+        })
 
-    payload = {
-        '_meta': {
-            'schema':     3,
-            'built_by':   BUILT_BY,
-            'built_at':   datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-            'current_month': current_month,
-            'days_elapsed':  days_elapsed,
-            'months':     months,
-        },
+    b9_prods = []
+    for ip, pc, qty, sales, cost in chunk['b9p']:
+        pi = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า', 'group': ''})
+        gr = pi.get('group', '')
+        gp = sales - cost
+        b9_prods.append({
+            'iprod': ip, 'parcode': pc, 'name': pi['name'], 'group_name': groups.get(gr, gr),
+            'qty': qty, 'sales': sales, 'cost': cost, 'gp': round(gp, 2),
+            'gp_pct': round(gp / sales * 100, 1) if sales else 0,
+        })
+
+    b9_anoms = []
+    for row in chunk['b9a']:
+        sono, dt, ip, pc, qty, u_p, u_c, disc, sales, cost, loss, reason = row
+        pi = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า'})
+        b9_anoms.append({
+            'sono': sono, 'sodate': dt, 'iprod': ip, 'parcode': pc, 'name': pi['name'],
+            'qty': qty, 'u_price': u_p, 'u_cost': u_c, 'disc': disc,
+            'sales': sales, 'cost': cost, 'loss': loss, 'reason': reason,
+        })
+
+    return {
+        '_meta': meta_obj['_meta'],
         'summary': {
-            'sales':  round(mtd['sales'], 2),
-            'disc':   round(mtd['disc'],  2),
-            'cost':   round(mtd['cost'],  2),
-            'gp':     round(mtd_gp, 2),
-            'gp_pct': round(mtd_gp / mtd['sales'] * 100, 1) if mtd['sales'] else 0,
-            'store_count': len(store_list),
-            'product_count': len(prod_list),
+            'sales': s_sum[0], 'disc': s_sum[1], 'cost': s_sum[2],
+            'gp': s_sum[3], 'gp_pct': s_sum[4],
+            'store_count': s_sum[5], 'product_count': s_sum[6],
         },
-        'monthly':  monthly_list,
-        'stores':   store_list,
+        'monthly': meta_obj['monthly'],
+        'stores': store_list,
         'products': prod_list,
         'prod_stores': prod_stores,
+        'festival_stores': fest_list,
+        'anomalies': {'transactions': an_list, 'master_cost_over_price': master_over},
+        'branch_901': {'monthly': b901_monthly, 'products_mtd': b9_prods, 'anomalies': b9_anoms},
     }
 
-    # ── build festival_stores for hierarchical RM -> DM -> Branch view ──────
-    fest_store_map = defaultdict(lambda: {'qty': 0, 'sales': 0, 'cost': 0, 'disc': 0, 'gp': 0, 'skus': 0})
-    for iprod, stores_data in ps_agg.items():
-        pi = prods.get(iprod, {})
-        gr = pi.get('group', '')
-        if gr[:2] != '22':  # Category 22: Festival Goods
-            continue
-        pa = prod_agg.get(iprod, {})
-        p_cost = pa.get('cost', 0)
-        p_disc = pa.get('sku_disc', 0) + pa.get('bill_disc', 0)
-        disc_ratio = (p_disc / p_cost) if p_cost > 0 else 1.82
 
-        for whs, v in stores_data.items():
-            st = fest_store_map[whs]
-            st['qty']   += v['qty']
-            st['sales'] += v['sales']
-            st['cost']  += v['cost']
-            st['gp']    += (v['sales'] - v['cost'])
-            st['disc']  += (v['cost'] * disc_ratio)
-            st['skus']  += 1
+def group_dates_into_chunks(date_list, max_span_days=31):
+    """Group sorted dates into contiguous [start, end_excl) ranges capped at max_span_days."""
+    if not date_list:
+        return []
+    ranges = []
+    cur_start = date_list[0]
+    cur_end = date_list[0]
+    for d in date_list[1:]:
+        if (d - cur_end).days <= 2 and (d - cur_start).days < max_span_days:
+            cur_end = d
+        else:
+            ranges.append((cur_start, cur_end + timedelta(days=1)))
+            cur_start = d
+            cur_end = d
+    ranges.append((cur_start, cur_end + timedelta(days=1)))
+    return ranges
 
-    fest_store_list = []
-    for whs, v in fest_store_map.items():
-        si = stores.get(whs, {})
-        fest_store_list.append({
-            'code':  whs,
-            'name':  si.get('name', ''),
-            'dm':    si.get('dm', ''),
-            'rm':    si.get('rm', ''),
-            'qty':   round(v['qty'], 0),
-            'sales': round(v['sales'], 2),
-            'cost':  round(v['cost'], 2),
-            'disc':  round(v['disc'], 2),
-            'gp':    round(v['gp'], 2),
-            'skus':  v['skus'],
-        })
-    fest_store_list.sort(key=lambda x: x['gp'])
-    payload['festival_stores'] = fest_store_list
-    print(f'  festival_stores: {len(fest_store_list)} stores aggregated for Category 22')
 
-    # Query and attach anomalies & Branch 901
-    if cfg:
-        payload['anomalies'] = query_anomalies(cfg, current_month, prods, stores, barcodes, groups)
-        payload['branch_901'] = query_branch_901(cfg, current_month, prods, barcodes, groups)
-    else:
-        payload['anomalies'] = {'transactions': [], 'master_cost_over_price': []}
-        payload['branch_901'] = {'monthly': [], 'products_mtd': [], 'anomalies': []}
+def write_json_compact(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(',', ':'))
 
-    with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
-        json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
 
-    # Sync to F:\facebook\gp_data.json
-    fb_copy = r'F:\facebook\gp_data.json'
-    try:
-        with open(fb_copy, 'w', encoding='utf-8') as f:
-            json.dump(payload, f, ensure_ascii=False, separators=(',', ':'))
-    except Exception:
-        pass
-
-    size_mb = os.path.getsize(OUTPUT_FILE) / 1024 / 1024
-    print(f'  Wrote {len(store_list):,} stores + {len(prod_list):,} products -> {OUTPUT_FILE} ({size_mb:.1f} MB)')
-    return payload
-
-# ── push ──────────────────────────────────────────────────────────────────────
-def push_to_github(cfg):
+def push_to_github():
     import subprocess
     push_script = os.path.join(SCRIPT_DIR, 'push_lost_product_files.py')
     if not os.path.exists(push_script):
@@ -619,82 +735,243 @@ def push_to_github(cfg):
         return
     result = subprocess.run(
         [sys.executable, push_script, OUTPUT_FILE, '-m', 'data(gp): rebuild gp_analysis_data.json'],
-        capture_output=True, text=True
+        capture_output=True, text=True,
     )
-    if result.stdout: print(result.stdout)
-    if result.stderr: print(result.stderr, file=sys.stderr)
+    if result.stdout:
+        print(result.stdout)
+    if result.stderr:
+        print(result.stderr, file=sys.stderr)
+
 
 # ── main ──────────────────────────────────────────────────────────────────────
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--no-push', action='store_true')
-    parser.add_argument('--months', type=int, default=2, help='Lookback months including current (default: 2: prev month + current)')
+    parser.add_argument('--rebuild-all', action='store_true', help='Force re-query all days in the 3-month window')
+    parser.add_argument('--months', type=int, default=3, help='Full lookback months prior to current month (default: 3)')
+    parser.add_argument('--refresh-days', type=int, default=4, help='Always re-query last N days for late ETL syncs (default: 4)')
     args = parser.parse_args()
 
     cfg = load_db_config()
-    today = date.today()
+    today = datetime.now(BKK_TZ).date()
     current_month = today.strftime('%Y-%m')
+    start_date = first_of_month_n_ago(today, args.months)
+    refresh_cutoff = today - timedelta(days=max(1, args.refresh_days) - 1)
 
-    # start from N months ago first day
-    start_date = (today.replace(day=1) - timedelta(days=(args.months - 1) * 30)).replace(day=1)
-    months_list = []
-    d = start_date
-    while d <= today:
-        months_list.append(d.strftime('%Y-%m'))
-        if d.month == 12:
-            d = d.replace(year=d.year+1, month=1)
-        else:
-            d = d.replace(month=d.month+1)
+    os.makedirs(DAYS_DIR, exist_ok=True)
+    os.makedirs(MONTHS_DIR, exist_ok=True)
 
-    print(f'=== GP Analysis Builder === months={args.months} ({start_date} -> {today})')
+    print(f'=== GP Analysis Builder v{SCHEMA_VER} === window={start_date} -> {today} (months={args.months}, rebuild_all={args.rebuild_all})')
+    t_all = time.time()
     try:
-        raw = query_gp_data(cfg, start_date)
-        gc.collect()
-
-        # auto-detect days_elapsed from data
-        month_start = today.replace(day=1).isoformat()
-        if today.month == 12:
-            next_month_start = today.replace(year=today.year+1, month=1, day=1).isoformat()
-        else:
-            next_month_start = today.replace(month=today.month+1, day=1).isoformat()
-            
-        conn = get_conn(cfg)
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT MAX(DAY(sodate)) FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
-            WHERE sodate >= %s AND sodate < %s
-              AND soretflag = 'N'
-              AND sotowhs >= '001' AND sotowhs <= '500'
-        """, (month_start, next_month_start))
-        row = cur.fetchone()
-        days_elapsed = int(row[0]) if row and row[0] else 1
-        cur.close(); conn.close()
-        print(f'  days_elapsed = {days_elapsed}')
-
         stores = query_stores(cfg)
-        gc.collect()
         prods, groups, types, barcodes = query_products(cfg)
         gc.collect()
-        payload = build_json(raw, stores, prods, groups, types, barcodes, months_list, current_month, days_elapsed, cfg=cfg)
-        del raw
-        gc.collect()
 
-        s = payload['summary']
-        print(f'\nSummary (MTD {current_month}, day 1-{days_elapsed}):')
-        print(f"  Net Sales : ฿{s['sales']:,.0f}")
-        print(f"  Cost      : ฿{s['cost']:,.0f}")
-        print(f"  GP        : ฿{s['gp']:,.0f}  ({s['gp_pct']:.1f}%)")
-        print(f"  Stores    : {s['store_count']:,}")
-        print(f"  Products  : {s['product_count']:,}")
+        # Determine which dates need querying from MySQL
+        dates_to_query = []
+        d = start_date
+        while d <= today:
+            dt_str = d.isoformat()
+            day_path = os.path.join(DAYS_DIR, f'{dt_str}.json')
+            need = args.rebuild_all or (d >= refresh_cutoff) or (not os.path.exists(day_path))
+            if not need:
+                try:
+                    existing = json.load(open(day_path, encoding='utf-8'))
+                    if existing.get('v') != SCHEMA_VER:
+                        need = True
+                except Exception:
+                    need = True
+            if need:
+                dates_to_query.append(d)
+            d += timedelta(days=1)
+
+        ranges = group_dates_into_chunks(dates_to_query, max_span_days=31)
+        print(f'[3/5] Dates to query from MySQL: {len(dates_to_query)} ({len(ranges)} chunk(s))')
+
+        for idx, (r_start, r_end_excl) in enumerate(ranges, 1):
+            t0 = time.time()
+            r_end_incl = r_end_excl - timedelta(days=1)
+            print(f'  Chunk {idx}/{len(ranges)}: {r_start} .. {r_end_incl} ...')
+            raw_rows = query_daily_gp_range(cfg, r_start, r_end_excl)
+            anoms_by_day = query_daily_anomalies_range(cfg, r_start, r_end_excl, barcodes)
+            b9p_by_day, b9a_by_day = query_branch_901_daily_range(cfg, r_start, r_end_excl, barcodes)
+
+            rows_by_day = defaultdict(list)
+            for row in raw_rows:
+                rows_by_day[row[0]].append(row)
+            del raw_rows
+            gc.collect()
+
+            cur_d = r_start
+            written = 0
+            while cur_d < r_end_excl:
+                dt_str = cur_d.isoformat()
+                day_path = os.path.join(DAYS_DIR, f'{dt_str}.json')
+                day_rows = rows_by_day.get(dt_str, [])
+                chunk = build_day_chunk(
+                    dt_str, day_rows, prods, barcodes,
+                    anoms_by_day.get(dt_str, []),
+                    b9p_by_day.get(dt_str, []),
+                    b9a_by_day.get(dt_str, []),
+                )
+                if chunk:
+                    write_json_compact(day_path, chunk)
+                    written += 1
+                elif os.path.exists(day_path):
+                    os.remove(day_path)
+                cur_d += timedelta(days=1)
+            print(f'    wrote {written} day file(s) in {time.time()-t0:.1f}s')
+
+        # Prune day/month files outside window
+        min_date_str = start_date.isoformat()
+        min_mo_str = start_date.strftime('%Y-%m')
+        for fn in os.listdir(DAYS_DIR):
+            if fn.endswith('.json') and fn[:-5] < min_date_str:
+                os.remove(os.path.join(DAYS_DIR, fn))
+        for fn in os.listdir(MONTHS_DIR):
+            if fn.endswith('.json') and fn[:-5] < min_mo_str:
+                os.remove(os.path.join(MONTHS_DIR, fn))
+
+        # Load all active day files and build monthly rollups + meta
+        print('[4/5] Building monthly rollups & gp_data/meta.json ...')
+        day_files = sorted(fn for fn in os.listdir(DAYS_DIR) if fn.endswith('.json'))
+        if not day_files:
+            raise RuntimeError('No daily GP data found in window!')
+
+        available_dates = []
+        month_dates = defaultdict(list)
+        month_day_chunks = defaultdict(list)
+        daily_totals = []
+        used_prods = set()
+        used_stores = set()
+
+        for fn in day_files:
+            dt_str = fn[:-5]
+            ch = json.load(open(os.path.join(DAYS_DIR, fn), encoding='utf-8'))
+            available_dates.append(dt_str)
+            mo = dt_str[:7]
+            month_dates[mo].append(dt_str)
+            month_day_chunks[mo].append(ch)
+            sm = ch['sum']
+            # [date, sales, cost, disc, gp, gp_pct, store_count]
+            daily_totals.append([dt_str, sm[0], sm[2], sm[1], sm[3], sm[4], sm[5]])
+            for srow in ch.get('s', []):
+                used_stores.add(srow[0])
+            for prow in ch.get('p', []):
+                used_prods.add(prow[0])
+            for arow in ch.get('an', []):
+                used_stores.add(arow[2])
+                used_prods.add(arow[3])
+            for brow in ch.get('b9p', []):
+                used_prods.add(brow[0])
+            for barow in ch.get('b9a', []):
+                used_prods.add(barow[2])
+
+        monthly_list = []
+        month_chunks = {}
+        for mo in sorted(month_day_chunks.keys()):
+            m_chunk = merge_day_chunks_to_month(mo, month_day_chunks[mo], prods)
+            month_chunks[mo] = m_chunk
+            write_json_compact(os.path.join(MONTHS_DIR, f'{mo}.json'), m_chunk)
+            ms = m_chunk['sum']
+            monthly_list.append({
+                'month': mo,
+                'sales': ms[0],
+                'cost': ms[2],
+                'disc': ms[1],
+                'gp': ms[3],
+                'gp_pct': ms[4],
+                'is_mtd': mo == current_month,
+                'days': m_chunk['days'],
+            })
+
+        latest_date = available_dates[-1]
+        default_month = latest_date[:7]
+        default_dates = month_dates[default_month]
+        default_start = default_dates[0]
+        default_end = default_dates[-1]
+        days_elapsed = int(default_end.split('-')[2])
+
+        b901_monthly = query_branch_901_monthly(cfg, start_date)
+        master_over = build_master_cost_over_price(prods, barcodes, groups)
+
+        # Compact master dictionaries (only stores/products referenced in window)
+        stores_dict = {}
+        for code in sorted(used_stores | set(stores.keys())):
+            si = stores.get(code, {'name': f'สาขา {code}', 'dm': '', 'rm': ''})
+            stores_dict[code] = [si['name'], si['dm'], si['rm']]
+
+        prods_dict = {}
+        for ip in sorted(used_prods):
+            pi = prods.get(ip, {'name': '', 'group': ''})
+            prods_dict[ip] = [pi['name'], pi['group']]
+
+        meta_obj = {
+            '_meta': {
+                'schema': SCHEMA_VER,
+                'built_by': BUILT_BY,
+                'built_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                'current_month': default_month,
+                'calendar_month': current_month,
+                'latest_date': latest_date,
+                'min_date': available_dates[0],
+                'max_date': latest_date,
+                'default_start': default_start,
+                'default_end': default_end,
+                'days_elapsed': days_elapsed,
+                'months': sorted(month_day_chunks.keys()),
+                'has_gp_data': True,
+            },
+            'available_dates': available_dates,
+            'month_dates': dict(month_dates),
+            'stores': stores_dict,
+            'groups': groups,
+            'types': types,
+            'prods': prods_dict,
+            'monthly': monthly_list,
+            'daily_totals': daily_totals,
+            'master_cost_over_price': master_over,
+            'branch_901_monthly': b901_monthly,
+        }
+        write_json_compact(META_FILE, meta_obj)
+
+        # Step 5: backward-compatible gp_analysis_data.json for default (latest non-empty) month
+        print(f'[5/5] Writing backward-compatible gp_analysis_data.json (default month: {default_month}) ...')
+        legacy_payload = expand_chunk_to_legacy_payload(
+            month_chunks[default_month], meta_obj, stores, prods, groups, types, b901_monthly, master_over
+        )
+        write_json_compact(OUTPUT_FILE, legacy_payload)
+
+        # Sync to F:\facebook\gp_data.json if accessible
+        fb_copy = r'F:\facebook\gp_data.json'
+        try:
+            with open(fb_copy, 'w', encoding='utf-8') as f:
+                json.dump(legacy_payload, f, ensure_ascii=False, separators=(',', ':'))
+        except Exception:
+            pass
+
+        meta_mb = os.path.getsize(META_FILE) / 1024 / 1024
+        legacy_mb = os.path.getsize(OUTPUT_FILE) / 1024 / 1024
+        total_days_mb = sum(os.path.getsize(os.path.join(DAYS_DIR, fn)) for fn in day_files) / 1024 / 1024
+        total_months_mb = sum(os.path.getsize(os.path.join(MONTHS_DIR, fn)) for fn in os.listdir(MONTHS_DIR) if fn.endswith('.json')) / 1024 / 1024
+        s = legacy_payload['summary']
+        print(f'\n=== Done in {time.time()-t_all:.1f}s ===')
+        print(f'  Window       : {available_dates[0]} -> {latest_date} ({len(available_dates)} days, {len(monthly_list)} months)')
+        print(f'  Default View : {default_start} -> {default_end} ({default_month})')
+        print(f'  Net Sales    : ฿{s["sales"]:,.0f} | Cost: ฿{s["cost"]:,.0f} | GP: ฿{s["gp"]:,.0f} ({s["gp_pct"]:.1f}%)')
+        print(f'  Sizes        : meta={meta_mb:.2f} MB | months={total_months_mb:.2f} MB | days={total_days_mb:.2f} MB | legacy={legacy_mb:.2f} MB')
 
         if not args.no_push:
-            push_to_github(cfg)
+            push_to_github()
         else:
             print('(--no-push: skipping GitHub push)')
 
     except Exception as e:
         print(f'ERROR: {type(e).__name__}: {e!r}')
         traceback.print_exc()
+        sys.exit(1)
+
 
 if __name__ == '__main__':
     main()
