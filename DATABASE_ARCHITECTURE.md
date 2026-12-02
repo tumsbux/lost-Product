@@ -49,7 +49,7 @@
 
 ### 2.1 ฐานข้อมูล: `data-lake`
 - **สิทธิ์การเข้าถึง:** **READ-ONLY 100%** (SELECT อย่างเดียว ไม่มีการ INSERT/UPDATE/DELETE)
-- **Charset / Collation:** `utf8mb4`
+- **Charset / Collation:** `utf8mb3` (`utf8mb3_general_ci` ตาม `SHOW CREATE TABLE` จริงของ `fact_sales`, `dim_branch`, `dim_product`)
 - **บทบาททางสถาปัตยกรรม:** เป็นแกนหลัก (Data Backbone) สำหรับเก็บประวัติการทำรายการขายระดับบิลย่อยหน้าร้าน และข้อมูล Master สินค้า/สาขา
 
 #### ตารางที่ 1: `data-lake.fact_sales` (ตาราง Fact การขายหน้าร้าน)
@@ -140,9 +140,9 @@
 
 > [!CAUTION]
 > ⚠️ **คำเตือนสำคัญสำหรับทีม IT (Database Administrator & Data Engineer):**
-> ระหว่างฐานข้อมูล `data-lake` และ `MYPOS2018_CENTER` มีการกำหนด Character Set และ Collation ต่างกัน:
-> - **`data-lake.*`**: ใช้ `utf8mb4` (Collation: `utf8mb4_general_ci`)
-> - **`MYPOS2018_CENTER.*`**: ใช้ `utf8mb3` / `utf8` (Collation: `utf8mb3_general_ci`)
+> ระหว่างฐานข้อมูล `data-lake` และ `MYPOS2018_CENTER` มีการกำหนด Collation ต่างกัน:
+> - **`data-lake.*`**: ใช้ `utf8mb3` (Collation: `utf8mb3_general_ci`)
+> - **`MYPOS2018_CENTER.*`**: ใช้ `utf8mb3` (Collation: `utf8mb3_unicode_ci`)
 >
 > หากนำตารางข้ามฐานข้อมูลมาทำ `JOIN` กันตรงๆ ผ่าน SQL เช่น:
 > ```sql
@@ -152,7 +152,7 @@
 > JOIN `MYPOS2018_CENTER`.item_barcode ib ON ib.barcode = fs.iprod;
 > ```
 > MySQL จะตัดการทำงานทันทีและส่ง Error:
-> `ERROR 1267 (HY000): Illegal mix of collations (utf8mb4_general_ci,IMPLICIT) and (utf8mb3_general_ci,IMPLICIT) for operation '='`
+> `ERROR 1267 (HY000): Illegal mix of collations (utf8mb3_general_ci,IMPLICIT) and (utf8mb3_unicode_ci,IMPLICIT) for operation '='`
 
 #### แนวทางการแก้ไขในคำสั่ง SQL (SQL Solutions):
 หากจำเป็นต้องเขียนคำสั่ง SQL JOIN ข้ามระบบโดยตรง สามารถทำได้ 2 วิธี:

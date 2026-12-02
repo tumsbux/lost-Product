@@ -299,6 +299,11 @@ thead th, tbody td, tfoot td,
     <tbody id="prod-tbody"></tbody>
     <tfoot id="prod-tfoot"></tfoot>
   </table>
+  <div id="prod-more-bar" style="display:none;text-align:center;margin-top:10px;">
+    <button class="btn" style="background:#1e293b;color:#fff;margin-right:8px;" onclick="showMoreProds(3000)">แสดงเพิ่ม +3,000 รายการ</button>
+    <button class="btn btn-clear" onclick="showMoreProds(999999)">แสดงทั้งหมด</button>
+    <span id="prod-more-info" style="font-size:12px;color:var(--muted);margin-left:10px;"></span>
+  </div>
 </div>
 
 <!-- TREND TAB -->
@@ -351,77 +356,51 @@ thead th, tbody td, tfoot td,
     <!-- KPI Grid -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:12px;margin-bottom:14px;">
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#991b1b;font-weight:600;">ยอดขายสุทธิ MTD</div>
-        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-sales">฿15,991</div>
-        <div style="font-size:11px;color:var(--muted);">0.15% ของทั้งบริษัท</div>
+        <div style="font-size:12px;color:#991b1b;font-weight:600;">ยอดขายสุทธิ Cat 22</div>
+        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-sales">—</div>
+        <div style="font-size:11px;color:var(--muted);" id="fest-sales-sub">—</div>
       </div>
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;">
         <div style="font-size:12px;color:#991b1b;font-weight:600;">ต้นทุนสินค้าที่ตัดจ่าย</div>
-        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-cost">฿751,550</div>
-        <div style="font-size:11px;color:var(--muted);">9.3% ของต้นทุนทั้งบริษัท</div>
+        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-cost">—</div>
+        <div style="font-size:11px;color:var(--muted);" id="fest-cost-sub">—</div>
       </div>
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#991b1b;font-weight:600;">ส่วนลดที่ถูกยิงสะสม</div>
-        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-disc">฿1,368,957</div>
-        <div style="font-size:11px;color:#dc2626;font-weight:700;">79.1% ของส่วนลดบริษัท!</div>
+        <div style="font-size:12px;color:#991b1b;font-weight:600;">ส่วนลดที่ถูกยิงสะสม (จริง)</div>
+        <div style="font-size:19px;font-weight:700;color:#991b1b;" id="fest-disc">—</div>
+        <div style="font-size:11px;color:#dc2626;font-weight:700;" id="fest-disc-sub">—</div>
       </div>
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#991b1b;font-weight:600;">ผลขาดทุน GP สุทธิ</div>
-        <div style="font-size:19px;font-weight:700;color:#dc2626;" id="fest-gp">-฿875,179</div>
-        <div style="font-size:11px;color:#dc2626;font-weight:700;" id="fest-gp-pct-lbl">GP% ติดลบหนัก</div>
+        <div style="font-size:12px;color:#991b1b;font-weight:600;">กำไร/ขาดทุน GP สุทธิ</div>
+        <div style="font-size:19px;font-weight:700;color:#dc2626;" id="fest-gp">—</div>
+        <div style="font-size:11px;color:#dc2626;font-weight:700;" id="fest-gp-pct-lbl">—</div>
       </div>
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#166534;font-weight:600;">GP บริษัทหากคลีนเคสนี้</div>
-        <div style="font-size:19px;font-weight:700;color:#16a34a;" id="fest-sim-gp">30.07%</div>
-        <div style="font-size:11px;color:#16a34a;" id="fest-sim-diff">ฟื้นทันที +5.89 pp</div>
+        <div style="font-size:12px;color:#166534;font-weight:600;">GP บริษัทหากไม่รวม Cat 22</div>
+        <div style="font-size:19px;font-weight:700;color:#16a34a;" id="fest-sim-gp">—</div>
+        <div style="font-size:11px;color:#16a34a;" id="fest-sim-diff">—</div>
       </div>
     </div>
   </div>
 
-  <!-- 5-Month History Table for Festival -->
+  <!-- Dynamic Monthly History Table for Festival -->
   <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px 20px;margin-bottom:16px;">
-    <h3 style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:10px;">📅 ประวัติย้อนหลัง 5 เดือนของกลุ่มสินค้าเทศกาล (หลักฐานเชิงประจักษ์)</h3>
+    <h3 style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:10px;">📅 ประวัติรายเดือนกลุ่มสินค้าเทศกาล (Category 22 — ข้อมูลจริงจากฐานข้อมูล)</h3>
     <table style="width:100%;font-size:13px;border-collapse:collapse;">
       <thead>
         <tr style="background:#f8fafc;border-bottom:2px solid var(--border);">
-          <th style="padding:8px 10px;">เดือน</th>
+          <th style="padding:8px 10px;">เดือน / ช่วงวันที่</th>
           <th class="r" style="padding:8px 10px;">Net Sales</th>
           <th class="r" style="padding:8px 10px;">Cost</th>
-          <th class="r" style="padding:8px 10px;">ส่วนลด</th>
+          <th class="r" style="padding:8px 10px;">ส่วนลดจริง</th>
           <th class="r" style="padding:8px 10px;">% ส่วนลด</th>
           <th class="r" style="padding:8px 10px;">GP (บาท)</th>
           <th class="r" style="padding:8px 10px;">GP %</th>
           <th style="padding:8px 10px;">สถานะ</th>
         </tr>
       </thead>
-      <tbody>
-        <tr><td>พ.ค. 69 (31 วัน)</td><td class="r">฿265,591</td><td class="r">฿154,505</td><td class="r">฿3,888</td><td class="r">1.5%</td><td class="r">+฿111,086</td><td class="r" style="color:#16a34a;font-weight:700;">41.8%</td><td><span class="gp-badge gp-high">ปกติ / กำไรสูง</span></td></tr>
-        <tr><td>มิ.ย. 69 (30 วัน)</td><td class="r">฿180,196</td><td class="r">฿108,211</td><td class="r">฿8,704</td><td class="r">4.8%</td><td class="r">+฿71,985</td><td class="r" style="color:#16a34a;font-weight:700;">39.9%</td><td><span class="gp-badge gp-high">ปกติ / กำไรสูง</span></td></tr>
-        <tr><td>ก.ค. 69 (31 วัน)</td><td class="r">฿181,249</td><td class="r">฿107,072</td><td class="r">฿2,536</td><td class="r">1.4%</td><td class="r">+฿74,177</td><td class="r" style="color:#16a34a;font-weight:700;">40.9%</td><td><span class="gp-badge gp-high">ปกติ / กำไรสูง</span></td></tr>
-        <tr><td>ส.ค. 69 (31 วัน)</td><td class="r">฿186,273</td><td class="r">฿113,359</td><td class="r">฿10,614</td><td class="r">5.7%</td><td class="r">+฿72,915</td><td class="r" style="color:#16a34a;font-weight:700;">39.1%</td><td><span class="gp-badge gp-high">ปกติ / กำไรสูง</span></td></tr>
-        <tr style="background:#fef2f2;font-weight:700;">
-          <td style="color:#dc2626;" id="fest-hist-label">ก.ย. 69 (MTD) 🚨</td>
-          <td class="r" id="fest-hist-sales">฿23,355</td>
-          <td class="r" style="color:#dc2626;" id="fest-hist-cost">฿898,534</td>
-          <td class="r" style="color:#dc2626;" id="fest-hist-disc">฿1,633,341</td>
-          <td class="r" style="color:#dc2626;" id="fest-hist-disc-pct">6,993.5%</td>
-          <td class="r" style="color:#dc2626;" id="fest-hist-gp">-฿875,179</td>
-          <td class="r" style="color:#dc2626;" id="fest-hist-gp-pct">-3,747.2%</td>
-          <td><span class="gp-badge gp-low">ผิดปกติรุนแรง</span></td>
-        </tr>
-      </tbody>
-      <tfoot style="background:#e2e8f0;font-weight:700;border-top:2px solid #94a3b8;font-size:13px;">
-        <tr>
-          <td style="padding:10px;"><b>รวมทั้งสิ้น 5 เดือน (Grand Total)</b></td>
-          <td class="r" style="padding:10px;">฿827,761</td>
-          <td class="r" style="padding:10px;">฿1,233,870</td>
-          <td class="r" style="padding:10px;color:var(--red);">฿1,394,631</td>
-          <td class="r" style="padding:10px;color:var(--red);">168.5%</td>
-          <td class="r" style="padding:10px;color:var(--red);font-size:14px;">-฿406,109</td>
-          <td class="r" style="padding:10px;color:var(--red);">-49.1%</td>
-          <td style="padding:10px;"><span class="gp-badge gp-low">วิกฤตสะสม</span></td>
-        </tr>
-      </tfoot>
+      <tbody id="fest-hist-tbody"></tbody>
+      <tfoot id="fest-hist-tfoot"></tfoot>
     </table>
   </div>
 
@@ -430,7 +409,7 @@ thead th, tbody td, tfoot td,
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button id="btn-fest-tree" class="btn" style="background:var(--blue);color:#fff;font-weight:700;" onclick="setFestivalView('tree')">🌳 ลำดับชั้น (1. RM ➔ 2. DM ➔ 3. สาขา)</button>
-        <button id="btn-fest-prod" class="btn" style="background:#ecf0f1;color:var(--text);font-weight:600;" onclick="setFestivalView('prod')">📦 ดูตามสินค้า (13 รายการ)</button>
+        <button id="btn-fest-prod" class="btn" style="background:#ecf0f1;color:var(--text);font-weight:600;" onclick="setFestivalView('prod')">📦 ดูตามสินค้า</button>
         <button id="btn-fest-store" class="btn" style="background:#ecf0f1;color:var(--text);font-weight:600;" onclick="setFestivalView('store')">🏪 เรียงรายสาขาทั้งหมด</button>
       </div>
       <button class="btn btn-xlsx" onclick="exportFestivalCSV()">⬇ XLSX</button>
@@ -512,24 +491,18 @@ thead th, tbody td, tfoot td,
     <span id="fm-filter-info" style="font-size:13px;color:var(--blue);font-weight:600;margin-left:auto;"></span>
   </div>
 
-  <!-- Educational Explainer: What is "pp" and why -7.09 pp vs -3.69 pp? -->
+  <!-- Dynamic Explainer: pp calculation from live selected range -->
   <div style="background:linear-gradient(135deg,#eff6ff,#f0fdf4);border:1px solid #bfdbfe;border-radius:10px;padding:16px 20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
       <span style="font-size:18px;">💡</span>
-      <h3 style="font-size:15px;font-weight:700;color:#1e3a8a;margin:0;">ทำความเข้าใจสำหรับผู้บริหาร: "pp (จุดเปอร์เซ็นต์)" คืออะไร และตัวเลข -7.09 pp กับ -3.69 pp มาจากไหน?</h3>
+      <h3 style="font-size:15px;font-weight:700;color:#1e3a8a;margin:0;" id="mini-exp-title">ทำความเข้าใจสำหรับผู้บริหาร: ผลกระทบ "pp (จุดเปอร์เซ็นต์)" ตามช่วงวันที่ที่เลือก</h3>
     </div>
     <div style="font-size:13px;line-height:1.7;color:#334155;">
       <p style="margin-bottom:8px;">
-        <b>1. "pp" ย่อมาจาก Percentage Points (จุดเปอร์เซ็นต์):</b> ใช้เมื่อต้องการบอกว่า <b>อัตราส่วนเปอร์เซ็นต์เปลี่ยนไปกี่จุดโดยตรง (ลบกันตรงๆ)</b> เช่น ฐานกำไรปกติ ส.ค. อยู่ที่ <b>31.48%</b> หากลดลง <b>-7.09 pp</b> จะกลายเป็น <code>31.48% - 7.09% = 24.39%</code> (ไม่เหมือนกับ "ลดลง 7%" แบบสัดส่วน ซึ่งจะคิดเป็น 31.48% × 0.93 = 29.28%)
+        <b>1. "pp" ย่อมาจาก Percentage Points (จุดเปอร์เซ็นต์):</b> ใช้บอกส่วนต่างของอัตรากำไรตรงๆ (ลบกันตรงๆ) เช่น เทียบกับเกณฑ์เฉลี่ยบริษัท/อ้างอิง <b>31.48%</b>
       </p>
-      <p style="margin-bottom:8px;">
-        <b>2. ที่มาของ -7.09 pp (สินค้าเทศกาล):</b> ใน 2 วันแรก ยอดขายทั้งบริษัทคือ ฿10.45M หากทำได้ตามเกณฑ์ 31.48% ควรได้กำไร ฿3.29M แต่สินค้าเทศกาลถูกยิงลด 99-100% จนติดลบ <b>-฿735,559</b><br>
-        สูตร: <code>-฿740,390 (ขาดทุนเทศกาล) ÷ ฿10,447,226 (ยอดขายทั้งบริษัท) = -7.09 pp</code> → <b>สินค้าเทศกาลอย่างเดียวฉุด GP รวมทั้งบริษัทให้ฮวบลงทันที -7.09 จุดเปอร์เซ็นต์ (รับผิดชอบ 81.6% ของกำไรที่หายไปทั้งหมด!)</b>
-      </p>
-      <p style="margin-bottom:0;">
-        <b>3. ที่มาของ -3.69 pp (โครงสร้าง Minimart):</b> กลุ่ม Minimart มียอดขายสูงสุดถึง ฿2.50M (23.9% ของบริษัท) แต่ทำ GP ได้เพียง <b>16.06%</b> (ต่ำกว่าเกณฑ์ 31.48% ถึง -15.42 pp) กำไรที่ได้จึงขาดจากเป้าหมายไป <b>-฿385,291</b><br>
-        สูตร: <code>-฿385,291 (กำไรที่ต่ำกว่าเกณฑ์) ÷ ฿10,447,226 (ยอดขายทั้งบริษัท) = -3.69 pp</code> → <b>การขาย Minimart ที่มาร์จิ้นบางเฉียบ ฉุด GP รวมทั้งบริษัทให้ลดลงไปอีก -3.69 จุดเปอร์เซ็นต์ (รับผิดชอบ 42.4% ของกำไรที่หายไป)</b>
-      </p>
+      <p style="margin-bottom:8px;" id="mini-exp-fest">—</p>
+      <p style="margin-bottom:0;" id="mini-exp-mini">—</p>
     </div>
   </div>
 
@@ -537,72 +510,70 @@ thead th, tbody td, tfoot td,
   <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap;">
       <h2 style="font-size:17px;font-weight:700;color:#d97706;margin:0;">🛒 สรุปผลการดำเนินงานกลุ่ม "Minimart" (Category 02)</h2>
-      <span id="mini-impact-badge" style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;">ฉุด GP รวม -3.50 pp | มาร์จิ้นต่ำกว่าเกณฑ์เฉลี่ย</span>
+      <span id="mini-impact-badge" style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;">—</span>
     </div>
     
     <!-- KPI Grid -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:12px;margin-bottom:14px;">
       <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#92400e;font-weight:600;">ยอดขาย Minimart MTD</div>
-        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-sales">฿2,498,271</div>
-        <div style="font-size:11px;color:var(--muted);">สัดส่วน 23.9% (อันดับ 1)</div>
+        <div style="font-size:12px;color:#92400e;font-weight:600;">ยอดขาย Minimart</div>
+        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-sales">—</div>
+        <div style="font-size:11px;color:var(--muted);" id="mini-sales-sub">—</div>
       </div>
       <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">
         <div style="font-size:12px;color:#92400e;font-weight:600;">ต้นทุนสินค้า COGS</div>
-        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-cost">฿2,097,113</div>
-        <div style="font-size:11px;color:#dc2626;font-weight:600;">83.94% ของยอดขาย</div>
+        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-cost">—</div>
+        <div style="font-size:11px;color:#dc2626;font-weight:600;" id="mini-cost-sub">—</div>
       </div>
       <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">
         <div style="font-size:12px;color:#92400e;font-weight:600;">กำไรขั้นต้น (GP)</div>
-        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-gp">฿401,157</div>
-        <div style="font-size:11px;color:var(--muted);">GP% = 16.06%</div>
+        <div style="font-size:19px;font-weight:700;color:#92400e;" id="mini-gp">—</div>
+        <div style="font-size:11px;color:var(--muted);" id="mini-gp-sub">—</div>
       </div>
       <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">
-        <div style="font-size:12px;color:#92400e;font-weight:600;">ต่ำกว่าเกณฑ์เฉลี่ยบริษัท</div>
-        <div style="font-size:19px;font-weight:700;color:#dc2626;">-฿385,291</div>
-        <div style="font-size:11px;color:#dc2626;">ฉุด GP รวม -3.69 pp</div>
+        <div style="font-size:12px;color:#92400e;font-weight:600;">ต่ำกว่าเกณฑ์อ้างอิง 31.48%</div>
+        <div style="font-size:19px;font-weight:700;color:#dc2626;" id="mini-deficit">—</div>
+        <div style="font-size:11px;color:#dc2626;" id="mini-deficit-sub">—</div>
       </div>
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;">
         <div style="font-size:12px;color:#166534;font-weight:600;">GP บริษัทหากไม่รวม Minimart</div>
-        <div style="font-size:19px;font-weight:700;color:#16a34a;">24.90%</div>
-        <div style="font-size:11px;color:#16a34a;">เพิ่มขึ้นทันที +2.12 pp</div>
+        <div style="font-size:19px;font-weight:700;color:#16a34a;" id="mini-ex-gp">—</div>
+        <div style="font-size:11px;color:#16a34a;" id="mini-ex-gp-sub">—</div>
       </div>
     </div>
   </div>
 
-  <!-- Margin Tier Breakdown Analysis Cards (5 Tiers) -->
+  <!-- Margin Tier Breakdown Analysis Cards (5 Tiers - Dynamic) -->
   <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px 20px;margin-bottom:16px;">
-    <h3 style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:12px;">📊 โครงสร้างการกระจายตัวตามระดับอัตรากำไรใน Minimart (Margin Tiers)</h3>
+    <h3 style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:12px;">📊 โครงสร้างการกระจายตัวตามระดับอัตรากำไรใน Minimart (Margin Tiers — คำนวณจากช่วงวันที่เลือก)</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));gap:10px;margin-bottom:10px;">
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;">
         <div style="font-size:11px;font-weight:700;color:#991b1b;">Tier 1: GP ติดลบ (&lt; 0%)</div>
-        <div style="font-size:16px;font-weight:700;color:#dc2626;">20 รายการ</div>
-        <div style="font-size:11px;color:#64748b;">ขาย ฿87k | ขาดทุน -฿10,758</div>
+        <div style="font-size:16px;font-weight:700;color:#dc2626;" id="mini-t1-cnt">—</div>
+        <div style="font-size:11px;color:#64748b;" id="mini-t1-sub">—</div>
       </div>
       <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px 12px;">
         <div style="font-size:11px;font-weight:700;color:#c2410c;">Tier 2: ต่ำมาก (0% - 10%)</div>
-        <div style="font-size:16px;font-weight:700;color:#ea580c;">242 รายการ</div>
-        <div style="font-size:11px;color:#64748b;">ขาย ฿742k (29.7%) | GP 4.4%</div>
+        <div style="font-size:16px;font-weight:700;color:#ea580c;" id="mini-t2-cnt">—</div>
+        <div style="font-size:11px;color:#64748b;" id="mini-t2-sub">—</div>
       </div>
       <div style="background:#fefce8;border:1px solid #fef08a;border-radius:8px;padding:10px 12px;">
         <div style="font-size:11px;font-weight:700;color:#854d0e;">Tier 3: ปานกลางต่ำ (10% - 20%)</div>
-        <div style="font-size:16px;font-weight:700;color:#ca8a04;">360 รายการ</div>
-        <div style="font-size:11px;color:#64748b;">ขาย ฿814k (32.6%) | GP 13.7%</div>
+        <div style="font-size:16px;font-weight:700;color:#ca8a04;" id="mini-t3-cnt">—</div>
+        <div style="font-size:11px;color:#64748b;" id="mini-t3-sub">—</div>
       </div>
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;">
         <div style="font-size:11px;font-weight:700;color:#166534;">Tier 4: ปานกลาง (20% - 30%)</div>
-        <div style="font-size:16px;font-weight:700;color:#16a34a;">293 รายการ</div>
-        <div style="font-size:11px;color:#64748b;">ขาย ฿485k (19.4%) | GP 23.8%</div>
+        <div style="font-size:16px;font-weight:700;color:#16a34a;" id="mini-t4-cnt">—</div>
+        <div style="font-size:11px;color:#64748b;" id="mini-t4-sub">—</div>
       </div>
       <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;">
         <div style="font-size:11px;font-weight:700;color:#047857;">Tier 5: มาร์จิ้นสูง (&gt; 30%)</div>
-        <div style="font-size:16px;font-weight:700;color:#059669;">406 รายการ</div>
-        <div style="font-size:11px;color:#64748b;">ขาย ฿370k (14.8%) | GP 38.5%</div>
+        <div style="font-size:16px;font-weight:700;color:#059669;" id="mini-t5-cnt">—</div>
+        <div style="font-size:11px;color:#64748b;" id="mini-t5-sub">—</div>
       </div>
     </div>
-    <div style="font-size:12px;color:#dc2626;background:#fef2f2;padding:8px 12px;border-radius:6px;">
-      ⚠️ <b>ข้อค้นพบวิกฤต:</b> กว่า <b>65.8% ของยอดขาย Minimart (฿1.64 ล้านบาท)</b> มีอัตรากำไร GP ต่ำกว่า 15% โดยเฉพาะกลุ่มน้ำมันพืช (GP 2-6%) และข้าวสาร (GP 3.2% และติดลบ)
-    </div>
+    <div style="font-size:12px;color:#dc2626;background:#fef2f2;padding:8px 12px;border-radius:6px;" id="mini-tier-warn">—</div>
   </div>
 
   <!-- Subgroups Breakdown Table (Sortable) -->
@@ -666,8 +637,8 @@ thead th, tbody td, tfoot td,
       </div>
       <button class="btn" style="background:#1e293b;color:#fff;font-size:13px;" onclick="window.print()">🖨️ พิมพ์เอกสารข้อเสนอ</button>
     </div>
-    <p style="font-size:13.5px;color:var(--text);line-height:1.6;margin-bottom:0;">
-      <b>หลักการและเหตุผล:</b> จากปัญหาความผิดปกติในเดือน ก.ย. 69 ที่สินค้าสมนาคุณ/ของแถม (Category 22) ถูกยิงลด 100% ผ่าน POS จนมูลค่าต้นทุนสินค้าที่ตัดแจก <b>฿750,723</b> ถูกบันทึกปะปนใน <b>"ต้นทุนขาย (COGS)"</b> ส่งผลให้ GP รวมทั้งบริษัทตกฮวบจาก 29.88% เหลือเพียง <b>22.79% (-7.09 pp)</b> ทั้งที่ยอดขายสินค้าทั่วไปยังทำกำไรได้ดี แบบจำลองนี้จึงจัดทำขึ้นเพื่อแสดงผลเปรียบเทียบหาก <b>"แยกต้นทุนของแจกออกเป็นค่าใช้จ่ายส่งเสริมการขายและการตลาด (Branch Marketing OPEX)"</b> ตามมาตรฐานบัญชีสากล (TFRS 15) เพื่อนำเสนอต่อคณะกรรมการบริหาร
+    <p style="font-size:13.5px;color:var(--text);line-height:1.6;margin-bottom:0;" id="sim-intro-desc">
+      <b>หลักการและเหตุผล:</b> แบบจำลอง Pro-Forma GP สำหรับช่วงข้อมูลที่เลือก (<b id="sim-intro-period">—</b>) เพื่อเปรียบเทียบผลกระทบหากแยกต้นทุนสินค้าเทศกาล/สมนาคุณ (Category 22) มูลค่า <b id="sim-intro-cost">—</b> ออกจาก COGS เป็นงบการตลาดสาขา (Marketing OPEX) รวมถึงผลกระทบจากการตั้ง Floor Margin Minimart 5%, การดันสัดส่วน House Brand เตือนใจ และ การปิดรอยรั่วบิลขายขาดทุน
     </p>
   </div>
 
@@ -728,22 +699,29 @@ thead th, tbody td, tfoot td,
         <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-bottom:10px;">
           <input type="checkbox" id="sim-m1" checked onchange="updateSimulation()" style="margin-top:3px;transform:scale(1.2);">
           <div>
-            <b style="color:#059669;">มาตรการที่ 1: แยกสินค้าสมนาคุณ (Cat 22) เป็นงบการตลาด</b>
-            <div style="font-size:12px;color:var(--muted);" id="sim-m1-desc">ย้ายต้นทุน Cat 22 ออกจาก COGS ➔ <b>ดัน GP +5.89 pp</b></div>
+            <b style="color:#059669;">มาตรการที่ 1: แยกสินค้าสมนาคุณ/เทศกาล (Cat 22) เป็นงบการตลาด</b>
+            <div style="font-size:12px;color:var(--muted);" id="sim-m1-desc">—</div>
           </div>
         </label>
         <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-bottom:10px;">
           <input type="checkbox" id="sim-m2" onchange="updateSimulation()" style="margin-top:3px;transform:scale(1.2);">
           <div>
             <b style="color:#d97706;">มาตรการที่ 2: ตั้งราคาขั้นต่ำ Minimart (Floor Margin 5%)</b>
-            <div style="font-size:12px;color:var(--muted);">หยุดขายต่ำกว่าทุนในกลุ่มข้าวสาร/เครื่องดื่ม ➔ <b>ดัน GP +0.55 pp</b></div>
+            <div style="font-size:12px;color:var(--muted);" id="sim-m2-desc">—</div>
+          </div>
+        </label>
+        <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-bottom:10px;">
+          <input type="checkbox" id="sim-m3" onchange="updateSimulation()" style="margin-top:3px;transform:scale(1.2);">
+          <div>
+            <b style="color:#2563eb;">มาตรการที่ 3: ดันสัดส่วน House Brand เตือนใจ (+10% shift ที่ +12 pp)</b>
+            <div style="font-size:12px;color:var(--muted);" id="sim-m3-desc">—</div>
           </div>
         </label>
         <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
-          <input type="checkbox" id="sim-m3" onchange="updateSimulation()" style="margin-top:3px;transform:scale(1.2);">
+          <input type="checkbox" id="sim-m4" onchange="updateSimulation()" style="margin-top:3px;transform:scale(1.2);">
           <div>
-            <b style="color:#2563eb;">มาตรการที่ 3: ดันสัดส่วน House Brand เตือนใจ แทนแบรนด์ตลาด</b>
-            <div style="font-size:12px;color:var(--muted);">เพิ่มสัดส่วนสินค้าเตือนใจที่มี GP 22-40% ➔ <b>ดัน GP +1.20 pp</b></div>
+            <b style="color:#dc2626;">มาตรการที่ 4: ระงับบิลขายต่ำกว่าทุน / ลดผิดปกติ (Audit Anomalies)</b>
+            <div style="font-size:12px;color:var(--muted);" id="sim-m4-desc">—</div>
           </div>
         </label>
       </div>
@@ -765,7 +743,7 @@ thead th, tbody td, tfoot td,
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
       <div>
         <h3 style="font-size:15px;font-weight:700;color:var(--text);margin:0;">📊 การจัดสรร "งบส่งเสริมการขายและการตลาดระดับสาขา" (Branch Marketing Budget Allocation)</h3>
-        <span style="font-size:12px;color:var(--muted);">ตารางสรุปเมื่อย้ายต้นทุนของแจก ฿750,723 มาเป็นค่าใช้จ่ายการตลาด แยกตามสายบังคับบัญชา (1. RM ➔ 2. DM ➔ 3. สาขา)</span>
+        <span style="font-size:12px;color:var(--muted);" id="sim-budget-sub">ตารางสรุปต้นทุน Category 22 แยกตามสายบังคับบัญชา (1. RM ➔ 2. DM ➔ 3. สาขา)</span>
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
         <button class="btn" style="padding:4px 10px;font-size:12px;background:#fff;border:1px solid var(--border);" onclick="expandAllSimTree()">➕ ขยายทั้งหมด</button>
@@ -830,39 +808,39 @@ thead th, tbody td, tfoot td,
     </p>
   </div>
 
-  <!-- GP Recovery Bridge / Target Waterfall -->
+  <!-- GP Recovery Bridge / Target Waterfall (Dynamic Base + Targets) -->
   <div style="background:linear-gradient(135deg,#1e3a8a,#1e40af);color:#fff;border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 4px 6px rgba(0,0,0,0.08);">
-    <h3 style="font-size:15px;font-weight:700;margin:0 0 12px;color:#93c5fd;">🌉 สะพานเชื่อมการฟื้นตัวของกำไรขั้นต้นสู่เป้าหมาย 32.5% (GP Recovery Bridge)</h3>
+    <h3 style="font-size:15px;font-weight:700;margin:0 0 12px;color:#93c5fd;">🌉 สะพานเชื่อมการฟื้นตัวของกำไรขั้นต้นจากช่วงข้อมูลปัจจุบัน (GP Recovery Bridge)</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:12px;text-align:center;">
       <div style="background:rgba(255,255,255,0.1);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);">
-        <div style="font-size:11px;opacity:0.85;">ฐานปัจจุบัน (ก.ย. 69)</div>
-        <div style="font-size:20px;font-weight:800;color:#fca5a5;margin:4px 0;">22.79%</div>
-        <div style="font-size:10.5px;opacity:0.8;">ถูกของแจกฉุดรุนแรง</div>
+        <div style="font-size:11px;opacity:0.85;" id="strat-base-lbl">ฐานช่วงข้อมูลที่เลือก</div>
+        <div style="font-size:20px;font-weight:800;color:#fca5a5;margin:4px 0;" id="strat-base-gp">—</div>
+        <div style="font-size:10.5px;opacity:0.8;" id="strat-base-sub">—</div>
       </div>
       <div style="background:rgba(255,255,255,0.1);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);">
-        <div style="font-size:11px;opacity:0.85;">1. แยกของแจกเป็น OPEX</div>
-        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;">+7.09 pp</div>
-        <div style="font-size:10.5px;color:#86efac;">ฟื้นกลับเป็น 29.88%</div>
+        <div style="font-size:11px;opacity:0.85;">1. คลีนขาดทุน Cat 22</div>
+        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;" id="strat-s1-pp">—</div>
+        <div style="font-size:10.5px;color:#86efac;" id="strat-s1-gp">—</div>
       </div>
       <div style="background:rgba(255,255,255,0.1);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);">
         <div style="font-size:11px;opacity:0.85;">2. Floor Margin 5% (Minimart)</div>
-        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;">+0.55 pp</div>
-        <div style="font-size:10.5px;color:#86efac;">ขยับเป็น 30.43%</div>
+        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;" id="strat-s2-pp">—</div>
+        <div style="font-size:10.5px;color:#86efac;" id="strat-s2-gp">—</div>
       </div>
       <div style="background:rgba(255,255,255,0.1);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);">
         <div style="font-size:11px;opacity:0.85;">3. ดัน House Brand เตือนใจ</div>
-        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;">+1.20 pp</div>
-        <div style="font-size:10.5px;color:#86efac;">ขยับเป็น 31.63%</div>
+        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;" id="strat-s3-pp">—</div>
+        <div style="font-size:10.5px;color:#86efac;" id="strat-s3-gp">—</div>
       </div>
       <div style="background:rgba(255,255,255,0.1);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);">
-        <div style="font-size:11px;opacity:0.85;">4. ปรับ KPI สาขาเน้น GP บาท</div>
-        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;">+0.85 pp</div>
-        <div style="font-size:10.5px;color:#86efac;">ขยับเป็น 32.48%</div>
+        <div style="font-size:11px;opacity:0.85;">4. ปิดบิลขายขาดทุน (Audit)</div>
+        <div style="font-size:20px;font-weight:800;color:#86efac;margin:4px 0;" id="strat-s4-pp">—</div>
+        <div style="font-size:10.5px;color:#86efac;" id="strat-s4-gp">—</div>
       </div>
       <div style="background:#064e3b;padding:12px;border-radius:8px;border:2px solid #34d399;">
-        <div style="font-size:11px;color:#a7f3d0;font-weight:700;">เป้าหมาย GP รวมใหม่</div>
-        <div style="font-size:22px;font-weight:800;color:#34d399;margin:4px 0;">32.50%</div>
-        <div style="font-size:10.5px;color:#a7f3d0;">กำไรเพิ่ม +฿1.01M / เดือน</div>
+        <div style="font-size:11px;color:#a7f3d0;font-weight:700;">GP รวมคาดการณ์หลังฟื้นฟู</div>
+        <div style="font-size:22px;font-weight:800;color:#34d399;margin:4px 0;" id="strat-target-gp">—</div>
+        <div style="font-size:10.5px;color:#a7f3d0;" id="strat-target-amt">—</div>
       </div>
     </div>
   </div>
@@ -881,7 +859,7 @@ thead th, tbody td, tfoot td,
         <ul style="font-size:12.5px;color:var(--text);line-height:1.6;padding-left:20px;margin:0;">
           <li><b>Cross-Merchandising:</b> วางสินค้าเครื่องครัว/พลาสติก (GP 35%) คู่โซนเครื่องปรุงและข้าวสาร เพื่อดึงลูกค้าให้ซื้อสินค้ากำไรสูงพ่วงในบิลเดียว</li>
           <li><b>Bundle Pricing:</b> จัดโปรโมชั่นข้ามหมวด เช่น <i>"ซื้อน้ำมันพืชคู่กับกระทะเตือนใจ รับส่วนลดพิเศษ"</i> ดึง GP บาทเฉลี่ยต่อบิลให้สูงขึ้น</li>
-          <li><b>ขยายพื้นที่ House Brand:</b> วางสินค้าแบรนด์เตือนใจในระดับสายตา (Eye-level) ทั่วทั้ง 202 สาขา</li>
+          <li><b>ขยายพื้นที่ House Brand:</b> วางสินค้าแบรนด์เตือนใจในระดับสายตา (Eye-level) ทั่วทั้ง <span class="dyn-store-cnt">—</span> สาขา</li>
         </ul>
       </div>
 
@@ -941,8 +919,8 @@ thead th, tbody td, tfoot td,
 
   <!-- House Brand vs Market Brand Real Benchmark Table -->
   <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-bottom:16px;">
-    <h3 style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">⭐ ขุมทรัพย์กำไร: เปรียบเทียบสินค้า House Brand "เตือนใจ" vs แบรนด์ตลาด</h3>
-    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">ข้อมูลจริงจากฐานข้อมูล แสดงให้เห็นว่าการดันสินค้าแบรนด์เตือนใจสร้างกำไรขั้นต้นสูงกว่าสินค้าทั่วไปกว่า 2 เท่าตัว:</p>
+    <h3 style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">⭐ ตารางอ้างอิงเป้าหมาย (Reference Benchmark): สินค้า House Brand "เตือนใจ" vs แบรนด์ตลาด</h3>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">ตัวเลขตัวอย่างอ้างอิงเชิงนโยบาย (Static Reference Case Study — ไม่เปลี่ยนแปลงตามตัวกรองวันที่):</p>
 
     <table style="width:100%;font-size:13px;border-collapse:collapse;">
       <thead><tr style="background:#f1f5f9;border-bottom:2px solid var(--border);">
@@ -998,8 +976,8 @@ thead th, tbody td, tfoot td,
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px;">
         <div style="font-size:13px;font-weight:700;color:#1e40af;margin-bottom:6px;">⚡ ระยะสั้น: สัปดาห์ที่ 1 - 2 (Quick Wins)</div>
         <ul style="font-size:12px;color:#1e3a8a;line-height:1.6;padding-left:18px;margin:0;">
-          <li>เสนออนุมัติแยกของแจก ฿750k เป็นงบการตลาด (ดัน GP +7.09 pp)</li>
-          <li>ปรับราคาขายสินค้า Minimart 20 รายการแรกที่ติดลบ</li>
+          <li>เสนออนุมัติแยกต้นทุนของแจก Cat 22 เป็นงบการตลาด (Marketing OPEX)</li>
+          <li>ปรับราคาขายสินค้า Minimart ที่ GP ติดลบ/ต่ำกว่า 5%</li>
           <li>ระงับสิทธิ์การใช้ Price Override 100% หน้าร้าน POS</li>
         </ul>
       </div>
@@ -1007,7 +985,7 @@ thead th, tbody td, tfoot td,
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px;">
         <div style="font-size:13px;font-weight:700;color:#166534;margin-bottom:6px;">🌱 ระยะกลาง: เดือนที่ 1 - 2 (Momentum)</div>
         <ul style="font-size:12px;color:#14532d;line-height:1.6;padding-left:18px;margin:0;">
-          <li>จัดวางสินค้า House Brand ในตำแหน่ง Eye-Level ทั้ง 202 สาขา</li>
+          <li>จัดวางสินค้า House Brand ในตำแหน่ง Eye-Level ทั้ง <span class="dyn-store-cnt">—</span> สาขา</li>
           <li>บรรจุตัวชี้วัด "GP บาท" เข้าสู่นโยบาย Incentive ประจำเดือน</li>
           <li>เริ่มแคมเปญโปรโมชั่น Cross-Category ระหว่าง Minimart กับเครื่องครัว</li>
         </ul>
@@ -1047,7 +1025,7 @@ thead th, tbody td, tfoot td,
   <!-- KPI Overview -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:16px;margin-bottom:16px;">
     <div style="background:#fff;border:1px solid var(--border);border-left:4px solid #dc2626;border-radius:10px;padding:16px 20px;">
-      <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px;">รายการขายขาดทุนระดับบิล (ก.ย. 69)</div>
+      <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px;" id="audit-kpi-period-lbl">รายการขายขาดทุนระดับบิล (ช่วงวันที่เลือก)</div>
       <div style="font-size:24px;font-weight:800;color:#dc2626;" id="audit-kpi-tx-count">0 รายการ</div>
       <div style="font-size:11.5px;color:var(--muted);margin-top:4px;" id="audit-kpi-loss-amt">มูลค่าขาดทุนรวม: ฿0</div>
     </div>
@@ -1122,7 +1100,7 @@ thead th, tbody td, tfoot td,
             <th data-col="u_price" class="r" style="padding:10px 12px;white-space:nowrap;">ราคาป้าย/หน่วย</th>
             <th data-col="u_cost" class="r" style="padding:10px 12px;white-space:nowrap;">ทุน/หน่วย</th>
             <th data-col="disc" class="r" style="padding:10px 12px;white-space:nowrap;color:#fb923c;">ส่วนลด (disc)</th>
-            <th data-col="sales" class="r" style="padding:10px 12px;white-space:nowrap;color:#60a5fa;">ยอดขายสุทธิ (solineamt)</th>
+            <th data-col="sales" class="r" style="padding:10px 12px;white-space:nowrap;color:#60a5fa;">ยอดขายสุทธิ (net_sales_amt)</th>
             <th data-col="cost" class="r" style="padding:10px 12px;white-space:nowrap;">ต้นทุนรวม (cost)</th>
             <th data-col="loss" class="r sort-desc" style="padding:10px 12px;white-space:nowrap;color:#f87171;">ขาดทุน (GP)</th>
             <th data-col="reason" style="padding:10px 12px;white-space:nowrap;">สาเหตุความผิดปกติ</th>
@@ -1201,7 +1179,7 @@ thead th, tbody td, tfoot td,
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <h2 style="font-size:18px;font-weight:700;color:#4f46e5;margin:0;">🌐 ร้าน Online (สาขา 901)</h2>
-        <span style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:700;">แยกยอดเดี่ยว — ไม่รวมกับยอดสาขาหน้าร้าน 202 สาขา</span>
+        <span style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:700;">แยกยอดเดี่ยว — ไม่รวมกับยอดสาขาหน้าร้าน <span class="dyn-store-cnt">—</span> สาขา</span>
       </div>
       <button class="btn btn-xlsx" onclick="exportBranch901CSV()">⬇ ดาวน์โหลดรายงานสาขา 901 (Excel)</button>
     </div>
@@ -1213,19 +1191,19 @@ thead th, tbody td, tfoot td,
   <!-- KPI Overview -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;margin-bottom:16px;">
     <div style="background:#fff;border:1px solid var(--border);border-left:4px solid #4f46e5;border-radius:10px;padding:16px 20px;">
-      <div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:4px;">ยอดขายสุทธิ MTD (ก.ย. 69)</div>
+      <div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:4px;" id="b901-kpi-period-lbl">ยอดขายสุทธิ สาขา 901</div>
       <div style="font-size:24px;font-weight:800;color:#1d4ed8;" id="b901-kpi-sales">฿0</div>
-      <div style="font-size:12px;color:#334155;font-weight:600;margin-top:4px;" id="b901-kpi-sales-sub">เดือนก่อนหน้า (ส.ค. 69): ฿18.33M</div>
+      <div style="font-size:12px;color:#334155;font-weight:600;margin-top:4px;" id="b901-kpi-sales-sub">—</div>
     </div>
     <div style="background:#fff;border:1px solid var(--border);border-left:4px solid #059669;border-radius:10px;padding:16px 20px;">
-      <div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:4px;">กำไรขั้นต้น (GP) MTD</div>
+      <div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:4px;">กำไรขั้นต้น (GP) สาขา 901</div>
       <div style="font-size:24px;font-weight:800;color:#047857;" id="b901-kpi-gp">฿0</div>
       <div style="font-size:12px;color:#334155;font-weight:600;margin-top:4px;" id="b901-kpi-gp-sub">ต้นทุนสินค้า: ฿0</div>
     </div>
     <div style="background:#fff;border:1px solid var(--border);border-left:4px solid #2563eb;border-radius:10px;padding:16px 20px;">
       <div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:4px;">อัตรากำไรขั้นต้น (GP %)</div>
       <div style="font-size:24px;font-weight:800;color:#1d4ed8;" id="b901-kpi-gppct">0.0%</div>
-      <div style="font-size:12px;color:#334155;font-weight:600;margin-top:4px;" id="b901-kpi-gppct-sub">ส.ค. 69 ทำได้ 26.2%</div>
+      <div style="font-size:12px;color:#334155;font-weight:600;margin-top:4px;" id="b901-kpi-gppct-sub">—</div>
     </div>
     <div style="background:#fff;border:1px solid var(--border);border-left:4px solid #dc2626;border-radius:10px;padding:16px 20px;">
       <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px;">รายการขายขาดทุนในสาขา 901</div>
@@ -1312,7 +1290,7 @@ thead th, tbody td, tfoot td,
             <th data-col="u_price" class="r" style="padding:8px 12px;">ราคาขาย/หน่วย</th>
             <th data-col="u_cost" class="r" style="padding:8px 12px;color:#f87171;">ต้นทุน/หน่วย</th>
             <th data-col="disc" class="r" style="padding:8px 12px;color:#fb923c;">ส่วนลด (disc)</th>
-            <th data-col="sales" class="r" style="padding:8px 12px;color:#60a5fa;">ยอดขาย (solineamt)</th>
+            <th data-col="sales" class="r" style="padding:8px 12px;color:#60a5fa;">ยอดขายสุทธิ (net_sales_amt)</th>
             <th data-col="cost" class="r" style="padding:8px 12px;">ต้นทุนรวม (Cost)</th>
             <th data-col="loss" class="r sort-desc" style="padding:8px 12px;color:#f87171;">ขาดทุน (GP)</th>
             <th data-col="reason" style="padding:8px 12px;">สาเหตุ</th>
@@ -1541,6 +1519,11 @@ function sortDetailTable(th, col) {
   }).join('');
 }
 
+var PROD_DISPLAY_LIMIT = 3000;
+function showMoreProds(add){
+  PROD_DISPLAY_LIMIT = Math.min(PROD_FILTERED.length, PROD_DISPLAY_LIMIT + add);
+  renderProds();
+}
 function renderProds(){
   var S=PROD_SORT;
   PROD_FILTERED.sort(function(a,b){
@@ -1550,17 +1533,28 @@ function renderProds(){
     if(bv==null)bv=S.dir>0?-Infinity:Infinity;
     return S.dir*(av<bv?-1:av>bv?1:0);
   });
-  var shown=PROD_FILTERED.slice(0,3000);
+  var shown=PROD_FILTERED.slice(0,PROD_DISPLAY_LIMIT);
   document.getElementById('prod-tbody').innerHTML=shown.map(function(p){return '<tr class="prod-row" onclick="toggleProdDetail(this,\''+p.iprod+'\')"><td>'+p.iprod+'</td><td>'+(p.name||'—')+'</td><td>'+(p.type_name||'—')+'</td><td>'+(p.group_name||p.group||'—')+'</td><td class="r" style="font-weight:600;">'+fmt(p.qty||0)+'</td><td class="r">'+fmt(p.sales)+'</td><td class="r">'+fmt(p.disc||0)+'</td><td class="r">'+fmt(p.sku_disc||0)+'</td><td class="r">'+fmt(p.bill_disc||0)+'</td><td class="r">'+fmt(p.cost)+'</td><td class="r">'+fmt(p.gp)+'</td><td class="r">'+gpBadge(p.gp_pct,p.cost)+'</td></tr>'}).join('');
   var totQ=PROD_FILTERED.reduce(function(a,p){return a+(p.qty||0)},0);
   var totS=PROD_FILTERED.reduce(function(a,p){return a+p.sales},0);
   var totC=PROD_FILTERED.reduce(function(a,p){return a+p.cost},0);
   var totG=totS-totC;
   var totPD=PROD_FILTERED.reduce(function(a,p){return a+(p.disc||0)},0);
-  document.getElementById('prod-tfoot').innerHTML='<tr><td colspan="4" style="color:var(--muted);font-size:11px">'+PROD_FILTERED.length.toLocaleString()+' รายการ'+(PROD_FILTERED.length>3000?' (แสดง 3,000 แรก)':'')+'</td><td class="r">'+fmt(totQ)+'</td><td class="r">'+fmt(totS)+'</td><td class="r">'+fmt(totPD)+'</td><td class="r">'+fmt(PROD_FILTERED.reduce(function(a,p){return a+(p.sku_disc||0)},0))+'</td><td class="r">'+fmt(PROD_FILTERED.reduce(function(a,p){return a+(p.bill_disc||0)},0))+'</td><td class="r">'+fmt(totC)+'</td><td class="r">'+fmt(totG)+'</td><td class="r">'+gpBadge(totS?totG/totS*100:0,totC)+'</td></tr>';
+  document.getElementById('prod-tfoot').innerHTML='<tr><td colspan="4" style="color:var(--muted);font-size:11px">'+PROD_FILTERED.length.toLocaleString()+' รายการ'+(PROD_FILTERED.length>shown.length?' (แสดง '+shown.length.toLocaleString()+' แรก)':'')+'</td><td class="r">'+fmt(totQ)+'</td><td class="r">'+fmt(totS)+'</td><td class="r">'+fmt(totPD)+'</td><td class="r">'+fmt(PROD_FILTERED.reduce(function(a,p){return a+(p.sku_disc||0)},0))+'</td><td class="r">'+fmt(PROD_FILTERED.reduce(function(a,p){return a+(p.bill_disc||0)},0))+'</td><td class="r">'+fmt(totC)+'</td><td class="r">'+fmt(totG)+'</td><td class="r">'+gpBadge(totS?totG/totS*100:0,totC)+'</td></tr>';
+  var moreBar=document.getElementById('prod-more-bar');
+  var moreInfo=document.getElementById('prod-more-info');
+  if(moreBar){
+    if(PROD_FILTERED.length>shown.length){
+      moreBar.style.display='block';
+      if(moreInfo)moreInfo.textContent='กำลังแสดง '+shown.length.toLocaleString()+' จากทั้งหมด '+PROD_FILTERED.length.toLocaleString()+' รายการ (ผลรวมด้านล่างและไฟล์ XLSX รวมครบทุกรายการแล้ว)';
+    }else{
+      moreBar.style.display='none';
+    }
+  }
 }
 
 function applyProdFilters(){
+  PROD_DISPLAY_LIMIT = 3000;
   var ty=document.getElementById('fp-type').value;
   var gr=document.getElementById('fp-group').value;
   var q=document.getElementById('fp-search').value.trim().toLowerCase();
@@ -1900,7 +1894,10 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
   var prodAgg = {};
   var psAgg = {};
   var festAgg = {};
+  var miniSgAgg = {};
   var allAn = [];
+  var b9sTot = [0, 0, 0, 0, 0, 0];
+  var hasB9s = false;
   var b9pAgg = {};
   var allB9a = [];
 
@@ -1951,9 +1948,24 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
       festAgg[fw][4] += fr[5];
       if (fr[6] > festAgg[fw][5]) festAgg[fw][5] = fr[6];
     }
+    var msArr = ch.ms || [];
+    for (var mi = 0; mi < msArr.length; mi++) {
+      var mr = msArr[mi];
+      var mkey = mr[0] + '|' + mr[1];
+      if (!miniSgAgg[mkey]) miniSgAgg[mkey] = [mr[0], mr[1], 0, 0, 0, 0, 0];
+      if (mr[2] > miniSgAgg[mkey][2]) miniSgAgg[mkey][2] = mr[2];
+      miniSgAgg[mkey][3] += mr[3];
+      miniSgAgg[mkey][4] += mr[4];
+      miniSgAgg[mkey][5] += mr[5];
+      miniSgAgg[mkey][6] += mr[6];
+    }
     var anArr = ch.an || [];
     for (var ai = 0; ai < anArr.length; ai++) allAn.push(anArr[ai]);
 
+    if (ch.b9s && ch.b9s.length >= 6) {
+      hasB9s = true;
+      for (var bsi = 0; bsi < 6; bsi++) b9sTot[bsi] += (ch.b9s[bsi] || 0);
+    }
     var b9pArr = ch.b9p || [];
     for (var bi = 0; bi < b9pArr.length; bi++) {
       var br = b9pArr[bi], bip = br[0];
@@ -2077,6 +2089,36 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
     };
   });
 
+  var miniSgList = Object.keys(miniSgAgg).map(function(k) {
+    var v = miniSgAgg[k];
+    var sm = storeMeta[v[0]] || ['', '', ''];
+    var gp = v[4] - v[5];
+    return {
+      code: v[0], dm: sm[1] || '', rm: sm[2] || '',
+      grp: v[1], group_name: grpMeta[v[1]] || v[1],
+      skus: v[2], qty: Math.round(v[3]),
+      sales: Math.round(v[4] * 100) / 100,
+      cost: Math.round(v[5] * 100) / 100,
+      disc: Math.round(v[6] * 100) / 100,
+      gp: Math.round(gp * 100) / 100
+    };
+  });
+
+  var b9Summary = null;
+  if (hasB9s) {
+    var b9g = b9sTot[0] - b9sTot[1];
+    b9Summary = {
+      sales: Math.round(b9sTot[0] * 100) / 100,
+      cost: Math.round(b9sTot[1] * 100) / 100,
+      sku_disc: Math.round(b9sTot[2] * 100) / 100,
+      bill_disc: Math.round(b9sTot[3] * 100) / 100,
+      gp: Math.round(b9g * 100) / 100,
+      gp_pct: b9sTot[0] ? Math.round((b9g / b9sTot[0] * 100) * 10) / 10 : 0,
+      qty: Math.round(b9sTot[4]),
+      tx_cnt: Math.round(b9sTot[5])
+    };
+  }
+
   var totG = totS - totC;
   var totP = totS ? Math.round((totG / totS * 100) * 10) / 10 : 0;
   var baseMeta = Object.assign({}, meta._meta || {});
@@ -2102,11 +2144,13 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
     products: prodsList,
     prod_stores: prodStores,
     festival_stores: festList,
+    minimart_store_groups: miniSgList,
     anomalies: {
       transactions: anList,
       master_cost_over_price: meta.master_cost_over_price || []
     },
     branch_901: {
+      summary: b9Summary,
       monthly: meta.branch_901_monthly || [],
       products_mtd: b9pList,
       anomalies: b9aList
@@ -2236,13 +2280,21 @@ function syncDynamicBadges() {
   var days = m.selected_days || m.days_elapsed || 0;
   var rangeLbl = m.range_label || ((m.current_month || '') + ' (' + days + ' วัน)');
 
+  // Sync dynamic store count & period labels across Strategy / Audit / Branch 901 tabs
+  var storeCnt = (STORES_ALL || []).length || s.store_count || 0;
+  document.querySelectorAll('.dyn-store-cnt').forEach(function(el) { el.textContent = storeCnt; });
+  var audLbl = document.getElementById('audit-kpi-period-lbl');
+  if (audLbl) audLbl.textContent = 'รายการขายขาดทุนระดับบิล (' + rangeLbl + ')';
+  var b9Lbl = document.getElementById('b901-kpi-period-lbl');
+  if (b9Lbl) b9Lbl.textContent = 'ยอดขายสุทธิ สาขา 901 (' + rangeLbl + ')';
+
   // 1. Festival Category 22
   var fStores = getFestivalStoresList();
   var fSales = fStores.reduce(function(a, x) { return a + (x.sales || 0); }, 0);
   var fCost = fStores.reduce(function(a, x) { return a + (x.cost || 0); }, 0);
   var fDisc = fStores.reduce(function(a, x) { return a + (x.disc || 0); }, 0);
   var fGp = fStores.reduce(function(a, x) { return a + (x.gp || 0); }, 0);
-  var fLoss = (fGp < 0) ? Math.abs(fGp) : Math.max(0, fCost - fSales);
+  var fLoss = (fGp < 0) ? Math.abs(fGp) : 0;
   var fPp = totS ? (fLoss / totS * 100) : 0;
 
   var bFest = document.getElementById('btn-ai-fest');
@@ -2250,29 +2302,69 @@ function syncDynamicBadges() {
   var tFest = document.getElementById('tab-btn-fest');
   if (tFest) tFest.textContent = '🎪 วิกฤตสินค้าเทศกาล (-' + fPp.toFixed(2) + ' pp)';
   var badgeFest = document.getElementById('fest-impact-badge');
-  if (badgeFest) badgeFest.textContent = 'ฉุด GP รวม -' + fPp.toFixed(2) + ' pp | คิดเป็น ฿' + fmt(fLoss) + ' บาท';
+  if (badgeFest) {
+    badgeFest.textContent = (fGp < 0)
+      ? ('ฉุด GP รวม -' + fPp.toFixed(2) + ' pp | ขาดทุน -฿' + fmt(fLoss) + ' บาท')
+      : ('ช่วงนี้มีกำไร +฿' + fmt(fGp) + ' (GP ' + (fSales ? (fGp / fSales * 100).toFixed(1) : '0.0') + '%) · ไม่ได้ฉุด GP รวม');
+  }
 
   var dCost = document.getElementById('fest-desc-cost');
   if (dCost) dCost.textContent = '฿' + fmt(fCost);
   var dSales = document.getElementById('fest-desc-sales');
   if (dSales) dSales.textContent = '฿' + fmt(fSales);
   var dGp = document.getElementById('fest-desc-gp');
-  if (dGp) dGp.textContent = (fGp < 0 ? '-฿' : '฿') + fmt(Math.abs(fGp));
+  if (dGp) {
+    dGp.textContent = (fGp < 0 ? '-฿' : '+฿') + fmt(Math.abs(fGp));
+    dGp.style.color = (fGp < 0) ? '#dc2626' : '#059669';
+  }
 
-  var hLbl = document.getElementById('fest-hist-label');
-  if (hLbl) hLbl.textContent = rangeLbl + ' 🚨';
-  var hS = document.getElementById('fest-hist-sales');
-  if (hS) hS.textContent = '฿' + fmt(fSales);
-  var hC = document.getElementById('fest-hist-cost');
-  if (hC) hC.textContent = '฿' + fmt(fCost);
-  var hD = document.getElementById('fest-hist-disc');
-  if (hD) hD.textContent = '฿' + fmt(fDisc);
-  var hG = document.getElementById('fest-hist-gp');
-  if (hG) hG.textContent = (fGp < 0 ? '-฿' : '฿') + fmt(Math.abs(fGp));
-  var hDp = document.getElementById('fest-hist-disc-pct');
-  if (hDp) hDp.textContent = fSales ? (fDisc / fSales * 100).toFixed(1) + '%' : '—';
-  var hGp = document.getElementById('fest-hist-gp-pct');
-  if (hGp) hGp.textContent = fSales ? (fGp / fSales * 100).toFixed(1) + '%' : '—';
+  // Dynamic Festival Monthly History Table (real data from GP_META.festival_monthly + current selection)
+  var fHistBody = document.getElementById('fest-hist-tbody');
+  var fHistFoot = document.getElementById('fest-hist-tfoot');
+  if (fHistBody) {
+    var histRows = (GP_META && GP_META.festival_monthly && GP_META.festival_monthly.length)
+      ? GP_META.festival_monthly.slice()
+      : [{ month: rangeLbl, days: days, sales: fSales, cost: fCost, disc: fDisc, gp: fGp, gp_pct: fSales ? (fGp / fSales * 100) : 0, is_mtd: false }];
+
+    var rowsHtml = histRows.map(function(r) {
+      var dPct = r.sales ? (r.disc / r.sales * 100) : 0;
+      var gpPct = r.sales ? (r.gp / r.sales * 100) : 0;
+      var badge = r.gp < 0
+        ? '<span class="gp-badge gp-low">ขาดทุน / ผิดปกติ</span>'
+        : (gpPct >= 30 ? '<span class="gp-badge gp-high">ปกติ / กำไรสูง</span>' : '<span class="gp-badge gp-mid">กำไรปานกลาง</span>');
+      var rowBg = r.gp < 0 ? 'background:#fef2f2;font-weight:700;' : '';
+      return '<tr style="' + rowBg + '">' +
+        '<td><b>' + fmtThaiMonth(r.month) + '</b> (' + (r.days || '?') + ' วัน' + (r.is_mtd ? ' MTD' : '') + ')</td>' +
+        '<td class="r">฿' + fmt(r.sales) + '</td>' +
+        '<td class="r">฿' + fmt(r.cost) + '</td>' +
+        '<td class="r">฿' + fmt(r.disc) + '</td>' +
+        '<td class="r">' + dPct.toFixed(1) + '%</td>' +
+        '<td class="r" style="color:' + (r.gp < 0 ? '#dc2626' : '#16a34a') + ';font-weight:700;">' + (r.gp < 0 ? '-฿' : '+฿') + fmt(Math.abs(r.gp)) + '</td>' +
+        '<td class="r" style="color:' + (r.gp < 0 ? '#dc2626' : '#16a34a') + ';font-weight:700;">' + gpPct.toFixed(1) + '%</td>' +
+        '<td>' + badge + '</td>' +
+      '</tr>';
+    }).join('');
+    fHistBody.innerHTML = rowsHtml;
+
+    if (fHistFoot) {
+      var hS = histRows.reduce(function(a, x) { return a + (x.sales || 0); }, 0);
+      var hC = histRows.reduce(function(a, x) { return a + (x.cost || 0); }, 0);
+      var hD = histRows.reduce(function(a, x) { return a + (x.disc || 0); }, 0);
+      var hG = histRows.reduce(function(a, x) { return a + (x.gp || 0); }, 0);
+      var hDp = hS ? (hD / hS * 100) : 0;
+      var hGp = hS ? (hG / hS * 100) : 0;
+      fHistFoot.innerHTML = '<tr class="grand-total-row">' +
+        '<td><b>📌 รวมทั้งสิ้น (' + histRows.length + ' เดือน)</b></td>' +
+        '<td class="r gt-sales">฿' + fmt(hS) + '</td>' +
+        '<td class="r gt-cost">฿' + fmt(hC) + '</td>' +
+        '<td class="r gt-disc">฿' + fmt(hD) + '</td>' +
+        '<td class="r gt-disc">' + hDp.toFixed(1) + '%</td>' +
+        '<td class="r ' + (hG < 0 ? 'gt-loss' : 'gt-gp') + '">' + (hG < 0 ? '-฿' : '+฿') + fmt(Math.abs(hG)) + '</td>' +
+        '<td class="r">' + gpBadge(hGp, hC) + '</td>' +
+        '<td><span style="font-size:11px;color:#cbd5e1;">ช่วงเลือก: ' + rangeLbl + '</span></td>' +
+      '</tr>';
+    }
+  }
 
   // 2. Minimart Category 02
   var prods = DATA.products || [];
@@ -2290,7 +2382,21 @@ function syncDynamicBadges() {
   var tMini = document.getElementById('tab-btn-mini');
   if (tMini) tMini.textContent = '🛒 โครงสร้าง Minimart (-' + mPp.toFixed(2) + ' pp)';
   var badgeMini = document.getElementById('mini-impact-badge');
-  if (badgeMini) badgeMini.textContent = 'ฉุด GP รวม -' + mPp.toFixed(2) + ' pp (เทียบเกณฑ์ปกติ 31.48%)';
+  if (badgeMini) badgeMini.textContent = 'ฉุด GP รวม -' + mPp.toFixed(2) + ' pp (เทียบเกณฑ์อ้างอิง 31.48%)';
+
+  // Update Dynamic Explainer Box in Minimart Tab
+  var expF = document.getElementById('mini-exp-fest');
+  if (expF) {
+    expF.innerHTML = '<b>2. ผลกระทบกลุ่มสินค้าเทศกาล (Cat 22) ในช่วง ' + rangeLbl + ':</b> ยอดขายทั้งบริษัท <b>฿' + fmt(totS) + '</b> · Cat 22 มียอดขาย ฿' + fmt(fSales) + ' ต้นทุน ฿' + fmt(fCost) + ' กำไรสุทธิ <b>' + (fGp < 0 ? '-฿' : '+฿') + fmt(Math.abs(fGp)) + '</b> ' +
+      (fGp < 0 ? ('➔ <code>-฿' + fmt(fLoss) + ' ÷ ฿' + fmt(totS) + ' = -' + fPp.toFixed(2) + ' pp</code>') : ('(มีกำไรเป็นบวก ไม่ได้ฉุด GP รวมในรอบนี้)'));
+  }
+  var expM = document.getElementById('mini-exp-mini');
+  if (expM) {
+    var mShare = totS ? (mSales / totS * 100).toFixed(1) : '0.0';
+    var mGpPct = mSales ? (mGp / mSales * 100).toFixed(2) : '0.00';
+    expM.innerHTML = '<b>3. ผลกระทบกลุ่ม Minimart (Cat 02) ในช่วง ' + rangeLbl + ':</b> มียอดขาย <b>฿' + fmt(mSales) + '</b> (' + mShare + '% ของบริษัท) ทำ GP ได้ <b>' + mGpPct + '%</b> (ต่ำกว่าเกณฑ์อ้างอิง 31.48% คิดเป็นส่วนต่าง <b>-฿' + fmt(mDeficit) + '</b>)<br>' +
+      'สูตร: <code>-฿' + fmt(mDeficit) + ' ÷ ฿' + fmt(totS) + ' = -' + mPp.toFixed(2) + ' pp</code>';
+  }
 
   updateSimulation();
 }
@@ -2571,67 +2677,120 @@ function updateSimulation() {
   var m1 = (document.getElementById('sim-m1') || {}).checked;
   var m2 = (document.getElementById('sim-m2') || {}).checked;
   var m3 = (document.getElementById('sim-m3') || {}).checked;
+  var m4 = (document.getElementById('sim-m4') || {}).checked;
 
   var s = DATA.summary || {};
-  var baseGpPct = s.gp_pct || 24.18;
-  var totalSales = s.sales || 14870054.52;
+  var meta = DATA._meta || {};
+  var baseGpPct = s.gp_pct || 0;
+  var totalSales = s.sales || 0;
+  var rangeLbl = meta.range_label || (meta.current_month || '');
 
-  // 1. Dynamic Cat 22 Festival metrics
+  // 1. Dynamic Cat 22 Festival OPEX separation (only adds uplift when Cat 22 has net loss)
   var festStores = getFestivalStoresList();
   var festSales = festStores.reduce(function(a,x){ return a + (x.sales || 0); }, 0);
   var festCost = festStores.reduce(function(a,x){ return a + (x.cost || 0); }, 0);
   var festGp = festStores.reduce(function(a,x){ return a + (x.gp || 0); }, 0);
-  var festLoss = (festGp < 0) ? Math.abs(festGp) : (festCost - festSales);
-  var m1Pp = (totalSales > 0) ? (festLoss / totalSales * 100) : 5.89;
+  var festLoss = (festGp < 0) ? Math.abs(festGp) : 0;
+  var m1Pp = (totalSales > 0) ? (festLoss / totalSales * 100) : 0;
 
-  // 2. Dynamic Minimart metrics (remedy floor margin)
+  // 2. Dynamic Minimart Floor Margin 5%: exact uplift needed to lift all <5% GP Minimart SKUs up to 5% GP
   var prods = DATA.products || [];
   var miniProds = prods.filter(function(p){ return p.type_code === '02' || (p.group && p.group.slice(0,2) === '02'); });
-  var miniSales = miniProds.reduce(function(a,x){ return a + (x.sales || 0); }, 0);
-  var m2Amt = Math.round(miniSales * 0.025); // +2.5% margin improvement
-  var m2Pp = (totalSales > 0) ? (m2Amt / totalSales * 100) : 0.58;
+  var m2Amt = Math.round(miniProds.reduce(function(a, p){
+    if (p.sales > 0 && p.gp_pct < 5.0) {
+      return a + Math.max(0, (p.sales * 0.05) - p.gp);
+    }
+    if (p.gp < 0) return a + Math.abs(p.gp);
+    return a;
+  }, 0));
+  var m2Pp = (totalSales > 0) ? (m2Amt / totalSales * 100) : 0;
 
-  // 3. Dynamic Audit Anomalies (stop selling below cost & 0-baht leaks)
+  // 3. Dynamic House Brand Shift (matches label: +10% shift of non-House-Brand Minimart/Household sales at +12 pp GP gain)
+  var hbTargetSales = prods.reduce(function(a, p){
+    var nm = (p.name || '').toLowerCase();
+    var isHB = nm.indexOf('เตือนใจ') !== -1 || nm.indexOf('solly') !== -1;
+    var isTargetCat = ['02','04','06','07','14'].indexOf(p.type_code) !== -1;
+    if (isTargetCat && !isHB && p.sales > 0) return a + p.sales;
+    return a;
+  }, 0);
+  var m3Amt = Math.round(hbTargetSales * 0.10 * 0.12);
+  var m3Pp = (totalSales > 0) ? (m3Amt / totalSales * 100) : 0;
+
+  // 4. Dynamic Audit Anomalies (stop selling below cost & 0-baht leaks)
   var txList = (DATA.anomalies || {}).transactions || [];
-  var anomLoss = txList.reduce(function(a,x){ return a + (x.loss || 0); }, 0);
-  var m3Amt = Math.round(anomLoss || 125000);
-  var m3Pp = (totalSales > 0) ? (m3Amt / totalSales * 100) : 1.20;
+  var m4Amt = Math.round(txList.reduce(function(a,x){ return a + (x.loss || 0); }, 0));
+  var m4Pp = (totalSales > 0) ? (m4Amt / totalSales * 100) : 0;
 
   var addPp = 0;
   var addAmt = 0;
-
   if (m1) { addPp += m1Pp; addAmt += festLoss; }
   if (m2) { addPp += m2Pp; addAmt += m2Amt; }
   if (m3) { addPp += m3Pp; addAmt += m3Amt; }
+  if (m4) { addPp += m4Pp; addAmt += m4Amt; }
 
   var finalGpPct = baseGpPct + addPp;
+
+  if (document.getElementById('sim-intro-period')) document.getElementById('sim-intro-period').textContent = rangeLbl;
+  if (document.getElementById('sim-intro-cost')) document.getElementById('sim-intro-cost').textContent = '฿' + fmt(festCost);
+  if (document.getElementById('sim-budget-sub')) document.getElementById('sim-budget-sub').textContent = 'ตารางสรุปต้นทุน Category 22 มูลค่า ฿' + fmt(festCost) + ' (' + rangeLbl + ') แยกตามสายบังคับบัญชา (1. RM ➔ 2. DM ➔ 3. สาขา)';
 
   var elGp = document.getElementById('sim-res-gp');
   var elDiff = document.getElementById('sim-res-diff');
   var elAmt = document.getElementById('sim-res-amt');
   var elM1Desc = document.getElementById('sim-m1-desc');
+  var elM2Desc = document.getElementById('sim-m2-desc');
+  var elM3Desc = document.getElementById('sim-m3-desc');
+  var elM4Desc = document.getElementById('sim-m4-desc');
 
   if (elGp) elGp.textContent = finalGpPct.toFixed(2) + '%';
-  if (elDiff) elDiff.textContent = 'เพิ่มขึ้นทันที +' + addPp.toFixed(2) + ' pp (เทียบกับปัจจุบัน ' + baseGpPct.toFixed(2) + '%)';
+  if (elDiff) elDiff.textContent = 'เพิ่มขึ้นทันที +' + addPp.toFixed(2) + ' pp (เทียบกับฐาน ' + baseGpPct.toFixed(2) + '%)';
   if (elAmt) elAmt.textContent = 'กำไรขั้นต้นจากการค้าจะเพิ่มขึ้น +฿' + fmt(addAmt) + ' บาท';
-  if (elM1Desc) elM1Desc.innerHTML = 'ย้ายต้นทุน ฿' + fmt(festCost) + ' ออกจาก COGS ➔ <b>ดัน GP +' + m1Pp.toFixed(2) + ' pp</b>';
+  if (elM1Desc) {
+    elM1Desc.innerHTML = (festGp < 0)
+      ? ('ย้ายต้นทุน Cat 22 ฿' + fmt(festCost) + ' ออกจาก COGS ➔ <b>ดัน GP +' + m1Pp.toFixed(2) + ' pp (+฿' + fmt(festLoss) + ')</b>')
+      : ('ช่วงนี้ Cat 22 มีกำไร +฿' + fmt(festGp) + ' (ต้นทุน ฿' + fmt(festCost) + ') ➔ <b>+0.00 pp (ไม่ได้ฉุด GP)</b>');
+  }
+  if (elM2Desc) elM2Desc.innerHTML = 'ยกสินค้า Minimart ที่ GP &lt; 5% ขึ้นแตะ 5% ➔ <b>ดัน GP +' + m2Pp.toFixed(2) + ' pp (+฿' + fmt(m2Amt) + ')</b>';
+  if (elM3Desc) elM3Desc.innerHTML = 'โอนยอดขาย 10% จากแบรนด์ตลาดหมวดหลัก (฿' + fmt(hbTargetSales) + ') ที่ +12 pp ➔ <b>ดัน GP +' + m3Pp.toFixed(2) + ' pp (+฿' + fmt(m3Amt) + ')</b>';
+  if (elM4Desc) elM4Desc.innerHTML = 'ระงับบิลขายต่ำกว่าทุน ' + txList.length + ' บิล (Tab Audit) ➔ <b>ดัน GP +' + m4Pp.toFixed(2) + ' pp (+฿' + fmt(m4Amt) + ')</b>';
 
   // Update Model Comparison Cards
   if (document.getElementById('sim-curr-sales')) document.getElementById('sim-curr-sales').textContent = '฿' + fmt(totalSales);
   if (document.getElementById('sim-curr-cost')) document.getElementById('sim-curr-cost').textContent = '฿' + fmt(s.cost);
   if (document.getElementById('sim-curr-gp')) document.getElementById('sim-curr-gp').textContent = '฿' + fmt(s.gp);
-  if (document.getElementById('sim-curr-gppct')) document.getElementById('sim-curr-gppct').textContent = baseGpPct.toFixed(2) + '% 🚨';
+  if (document.getElementById('sim-curr-gppct')) document.getElementById('sim-curr-gppct').textContent = baseGpPct.toFixed(2) + '%';
 
   var propSales = totalSales - festSales;
-  var propCost = s.cost - festCost;
+  var propCost = (s.cost || 0) - festCost;
   var propGp = propSales - propCost;
   var propGpPct = propSales ? (propGp / propSales * 100) : 0;
+  var propDiff = propGpPct - baseGpPct;
 
   if (document.getElementById('sim-prop-sales')) document.getElementById('sim-prop-sales').textContent = '฿' + fmt(propSales);
   if (document.getElementById('sim-prop-cost')) document.getElementById('sim-prop-cost').textContent = '฿' + fmt(propCost);
   if (document.getElementById('sim-prop-gp')) document.getElementById('sim-prop-gp').textContent = '฿' + fmt(propGp);
-  if (document.getElementById('sim-prop-gppct')) document.getElementById('sim-prop-gppct').textContent = propGpPct.toFixed(2) + '% 🟢 (+' + m1Pp.toFixed(2) + ' pp)';
+  if (document.getElementById('sim-prop-gppct')) document.getElementById('sim-prop-gppct').textContent = propGpPct.toFixed(2) + '% (' + (propDiff >= 0 ? '+' : '') + propDiff.toFixed(2) + ' pp)';
   if (document.getElementById('sim-prop-opex')) document.getElementById('sim-prop-opex').textContent = '฿' + fmt(festCost) + ' (โปร่งใส ตรวจสอบได้)';
+
+  // Sync Strategy Tab GP Recovery Bridge with real live numbers
+  var s1 = baseGpPct + m1Pp;
+  var s2 = s1 + m2Pp;
+  var s3 = s2 + m3Pp;
+  var s4 = s3 + m4Pp;
+  var totAddAmt = festLoss + m2Amt + m3Amt + m4Amt;
+  if (document.getElementById('strat-base-lbl')) document.getElementById('strat-base-lbl').textContent = 'ฐานปัจจุบัน (' + rangeLbl + ')';
+  if (document.getElementById('strat-base-gp')) document.getElementById('strat-base-gp').textContent = baseGpPct.toFixed(2) + '%';
+  if (document.getElementById('strat-base-sub')) document.getElementById('strat-base-sub').textContent = 'ยอดขาย ฿' + fmt(totalSales);
+  if (document.getElementById('strat-s1-pp')) document.getElementById('strat-s1-pp').textContent = '+' + m1Pp.toFixed(2) + ' pp';
+  if (document.getElementById('strat-s1-gp')) document.getElementById('strat-s1-gp').textContent = 'เป็น ' + s1.toFixed(2) + '%';
+  if (document.getElementById('strat-s2-pp')) document.getElementById('strat-s2-pp').textContent = '+' + m2Pp.toFixed(2) + ' pp';
+  if (document.getElementById('strat-s2-gp')) document.getElementById('strat-s2-gp').textContent = 'เป็น ' + s2.toFixed(2) + '%';
+  if (document.getElementById('strat-s3-pp')) document.getElementById('strat-s3-pp').textContent = '+' + m3Pp.toFixed(2) + ' pp';
+  if (document.getElementById('strat-s3-gp')) document.getElementById('strat-s3-gp').textContent = 'เป็น ' + s3.toFixed(2) + '%';
+  if (document.getElementById('strat-s4-pp')) document.getElementById('strat-s4-pp').textContent = '+' + m4Pp.toFixed(2) + ' pp';
+  if (document.getElementById('strat-s4-gp')) document.getElementById('strat-s4-gp').textContent = 'เป็น ' + s4.toFixed(2) + '%';
+  if (document.getElementById('strat-target-gp')) document.getElementById('strat-target-gp').textContent = s4.toFixed(2) + '%';
+  if (document.getElementById('strat-target-amt')) document.getElementById('strat-target-amt').textContent = 'กำไรเพิ่ม +฿' + fmt(totAddAmt);
 }
 
 function renderSimulationTab() {
@@ -3175,11 +3334,42 @@ function renderFestivalTab() {
   var kCost = festStores.reduce(function(a,s){ return a + s.cost; }, 0);
   var kDisc = festStores.reduce(function(a,s){ return a + s.disc; }, 0);
   var kGp = festStores.reduce(function(a,s){ return a + s.gp; }, 0);
+
+  // Compute scope company totals (filtered by RM/DM if active)
+  var scopeStores = (STORES_ALL || []).filter(function(s){
+    if (rm && s.rm !== rm) return false;
+    if (dm && s.dm !== dm) return false;
+    return true;
+  });
+  var compS = scopeStores.reduce(function(a,s){ return a + (s.sales || 0); }, 0) || (DATA.summary || {}).sales || 0;
+  var compC = scopeStores.reduce(function(a,s){ return a + (s.cost || 0); }, 0) || (DATA.summary || {}).cost || 0;
+  var compD = scopeStores.reduce(function(a,s){ return a + (s.disc || 0); }, 0) || (DATA.summary || {}).disc || 0;
+  var compG = compS - compC;
+  var compGpPct = compS ? (compG / compS * 100) : 0;
+  var exS = compS - kSales;
+  var exG = compG - kGp;
+  var exGpPct = exS ? (exG / exS * 100) : 0;
+  var exDiff = exGpPct - compGpPct;
+  var kGpPct = kSales ? (kGp / kSales * 100) : 0;
   
   if (document.getElementById('fest-sales')) document.getElementById('fest-sales').textContent = '฿' + fmt(kSales);
+  if (document.getElementById('fest-sales-sub')) document.getElementById('fest-sales-sub').textContent = (compS ? (kSales / compS * 100).toFixed(2) : '0.00') + '% ของยอดขายรวม';
   if (document.getElementById('fest-cost')) document.getElementById('fest-cost').textContent = '฿' + fmt(kCost);
+  if (document.getElementById('fest-cost-sub')) document.getElementById('fest-cost-sub').textContent = (compC ? (kCost / compC * 100).toFixed(2) : '0.00') + '% ของต้นทุนรวม';
   if (document.getElementById('fest-disc')) document.getElementById('fest-disc').textContent = '฿' + fmt(kDisc);
-  if (document.getElementById('fest-gp')) document.getElementById('fest-gp').textContent = '฿' + fmt(kGp);
+  if (document.getElementById('fest-disc-sub')) document.getElementById('fest-disc-sub').textContent = (compD ? (kDisc / compD * 100).toFixed(1) : '0.0') + '% ของส่วนลดรวม';
+  if (document.getElementById('fest-gp')) {
+    var fgEl = document.getElementById('fest-gp');
+    fgEl.textContent = (kGp < 0 ? '-฿' : '+฿') + fmt(Math.abs(kGp));
+    fgEl.style.color = (kGp < 0) ? '#dc2626' : '#16a34a';
+  }
+  if (document.getElementById('fest-gp-pct-lbl')) {
+    var fglEl = document.getElementById('fest-gp-pct-lbl');
+    fglEl.textContent = 'GP% = ' + kGpPct.toFixed(1) + '%';
+    fglEl.style.color = (kGp < 0) ? '#dc2626' : '#16a34a';
+  }
+  if (document.getElementById('fest-sim-gp')) document.getElementById('fest-sim-gp').textContent = exGpPct.toFixed(2) + '%';
+  if (document.getElementById('fest-sim-diff')) document.getElementById('fest-sim-diff').textContent = 'เทียบกับรวม (' + compGpPct.toFixed(2) + '%): ' + (exDiff >= 0 ? '+' : '') + exDiff.toFixed(2) + ' pp';
 
   // 2. Filter products and recalculate if rm/dm is selected
   var prods = PRODS_ALL || [];
@@ -3226,6 +3416,8 @@ function renderFestivalTab() {
   });
   
   var shown = festProds.filter(function(p){ return (p.cost > 0 || p.qty > 0 || p.disc > 0); });
+  var btnFestProd = document.getElementById('btn-fest-prod');
+  if (btnFestProd) btnFestProd.textContent = '📦 ดูตามสินค้า (' + shown.length + ' รายการ)';
   var tbody = document.getElementById('fest-tbody');
   if(!tbody) return;
   
@@ -3327,64 +3519,127 @@ function clearMinimartFilters() {
 function renderMinimartTab() {
   var rm = (document.getElementById('fm-rm') || {}).value || '';
   var dm = (document.getElementById('fm-dm') || {}).value || '';
-  
+  var isAreaFiltered = !!(rm || dm);
+
   var prods = PRODS_ALL || [];
   var rawMini = prods.filter(function(p){ return p.type_code === '02'; });
-  
-  // If RM or DM is selected, compute product numbers filtered by store
-  var miniProds = rawMini.map(function(p){
-    if (!rm && !dm) return p;
-    var pStores = ((DATA.prod_stores || {})[p.iprod] || []).filter(function(st){
-      var sInfo = (STORES_ALL.find(function(x){ return x.code === st.c; }) || {});
-      if (rm && sInfo.rm !== rm) return false;
-      if (dm && sInfo.dm !== dm) return false;
+
+  // Scope company totals (for exact share % & ex-Minimart GP%)
+  var scopeStores = (STORES_ALL || []).filter(function(s){
+    if (rm && s.rm !== rm) return false;
+    if (dm && s.dm !== dm) return false;
+    return true;
+  });
+  var compS = scopeStores.reduce(function(a,s){ return a + (s.sales || 0); }, 0) || (DATA.summary || {}).sales || 0;
+  var compC = scopeStores.reduce(function(a,s){ return a + (s.cost || 0); }, 0) || (DATA.summary || {}).cost || 0;
+  var compG = compS - compC;
+  var compGpPct = compS ? (compG / compS * 100) : 0;
+
+  // CRITICAL FIX (Schema v5): Use exact DATA.minimart_store_groups (100% of Cat 02 SKUs) when RM/DM filtered
+  var hasExactMs = Array.isArray(DATA.minimart_store_groups) && DATA.minimart_store_groups.length > 0;
+  var totMiniSales = 0, totMiniCost = 0, totMiniGp = 0, totMiniPct = 0;
+  var subgrpMap = {};
+
+  if (isAreaFiltered && hasExactMs) {
+    var msFiltered = DATA.minimart_store_groups.filter(function(r){
+      if (rm && r.rm !== rm) return false;
+      if (dm && r.dm !== dm) return false;
       return true;
     });
-    var fSales = pStores.reduce(function(a,s){ return a + (s.s || 0); }, 0);
-    var fCost = pStores.reduce(function(a,s){ return a + (s.k || 0); }, 0);
-    var fGp = pStores.reduce(function(a,s){ return a + (s.g || 0); }, 0);
-    var fQty = pStores.reduce(function(a,s){ return a + (s.q || 0); }, 0);
-    var discRate = (p.sales > 0) ? ((p.disc || 0) / p.sales) : 0.03;
-    var fDisc = fSales * discRate;
-    return {
-      iprod: p.iprod,
-      name: p.name,
-      group: p.group,
-      group_name: p.group_name,
-      sales: fSales,
-      cost: fCost,
-      gp: fGp,
-      qty: fQty,
-      disc: fDisc,
-      gp_pct: fSales ? (fGp / fSales * 100) : 0
-    };
-  });
-  
-  // Update KPI Cards for Minimart
-  var totMiniSales = miniProds.reduce(function(a,p){ return a + p.sales; }, 0);
-  var totMiniCost = miniProds.reduce(function(a,p){ return a + p.cost; }, 0);
-  var totMiniGp = totMiniSales - totMiniCost;
-  var totMiniPct = totMiniSales ? (totMiniGp / totMiniSales * 100) : 0;
-  
-  if (document.getElementById('mini-sales')) document.getElementById('mini-sales').textContent = '฿' + fmt(totMiniSales);
-  if (document.getElementById('mini-cost')) document.getElementById('mini-cost').textContent = '฿' + fmt(totMiniCost);
-  if (document.getElementById('mini-gp')) document.getElementById('mini-gp').textContent = '฿' + fmt(totMiniGp) + ' (' + totMiniPct.toFixed(1) + '%)';
+    msFiltered.forEach(function(r){
+      totMiniSales += (r.sales || 0);
+      totMiniCost += (r.cost || 0);
+      var grp = r.grp || '02999';
+      var name = r.group_name || grp;
+      if (!subgrpMap[grp]) {
+        subgrpMap[grp] = { grp: grp, name: name, count: 0, sales: 0, cost: 0, disc: 0, gp: 0 };
+      }
+      if ((r.skus || 0) > subgrpMap[grp].count) subgrpMap[grp].count = r.skus || 0;
+      subgrpMap[grp].sales += (r.sales || 0);
+      subgrpMap[grp].cost += (r.cost || 0);
+      subgrpMap[grp].disc += (r.disc || 0);
+      subgrpMap[grp].gp += (r.gp || 0);
+    });
+    totMiniGp = totMiniSales - totMiniCost;
+    totMiniPct = totMiniSales ? (totMiniGp / totMiniSales * 100) : 0;
+  } else {
+    totMiniSales = rawMini.reduce(function(a,p){ return a + (p.sales || 0); }, 0);
+    totMiniCost = rawMini.reduce(function(a,p){ return a + (p.cost || 0); }, 0);
+    totMiniGp = totMiniSales - totMiniCost;
+    totMiniPct = totMiniSales ? (totMiniGp / totMiniSales * 100) : 0;
+    rawMini.forEach(function(p){
+      var grp = p.group || '02999';
+      var name = p.group_name || grp;
+      if(!subgrpMap[grp]){
+        subgrpMap[grp] = { grp: grp, name: name, count: 0, sales: 0, cost: 0, disc: 0, gp: 0 };
+      }
+      subgrpMap[grp].count++;
+      subgrpMap[grp].sales += p.sales;
+      subgrpMap[grp].cost += p.cost;
+      subgrpMap[grp].disc += (p.disc||0);
+      subgrpMap[grp].gp += p.gp;
+    });
+  }
 
-  // 1. Group by subgroup
-  var subgrpMap = {};
-  miniProds.forEach(function(p){
-    var grp = p.group || '02999';
-    var name = p.group_name || grp;
-    if(!subgrpMap[grp]){
-      subgrpMap[grp] = { grp: grp, name: name, count: 0, sales: 0, cost: 0, disc: 0, gp: 0 };
-    }
-    subgrpMap[grp].count++;
-    subgrpMap[grp].sales += p.sales;
-    subgrpMap[grp].cost += p.cost;
-    subgrpMap[grp].disc += (p.disc||0);
-    subgrpMap[grp].gp += p.gp;
+  // Update ALL 5 KPI Cards for Minimart dynamically
+  var sharePct = compS ? (totMiniSales / compS * 100) : 0;
+  var costPct = totMiniSales ? (totMiniCost / totMiniSales * 100) : 0;
+  var augBench = 31.48;
+  var mDeficit = Math.max(0, (totMiniSales * (augBench / 100)) - totMiniGp);
+  var mDefPp = compS ? (mDeficit / compS * 100) : 0;
+  var exMiniS = compS - totMiniSales;
+  var exMiniG = compG - totMiniGp;
+  var exMiniGpPct = exMiniS ? (exMiniG / exMiniS * 100) : 0;
+  var exMiniDiff = exMiniGpPct - compGpPct;
+
+  if (document.getElementById('mini-sales')) document.getElementById('mini-sales').textContent = '฿' + fmt(totMiniSales);
+  if (document.getElementById('mini-sales-sub')) document.getElementById('mini-sales-sub').textContent = 'สัดส่วน ' + sharePct.toFixed(1) + '% ของยอดขายรวม';
+  if (document.getElementById('mini-cost')) document.getElementById('mini-cost').textContent = '฿' + fmt(totMiniCost);
+  if (document.getElementById('mini-cost-sub')) document.getElementById('mini-cost-sub').textContent = costPct.toFixed(2) + '% ของยอดขาย Minimart';
+  if (document.getElementById('mini-gp')) document.getElementById('mini-gp').textContent = '฿' + fmt(totMiniGp);
+  if (document.getElementById('mini-gp-sub')) document.getElementById('mini-gp-sub').textContent = 'GP% = ' + totMiniPct.toFixed(2) + '%';
+  if (document.getElementById('mini-deficit')) document.getElementById('mini-deficit').textContent = '-฿' + fmt(mDeficit);
+  if (document.getElementById('mini-deficit-sub')) document.getElementById('mini-deficit-sub').textContent = 'ฉุด GP รวม -' + mDefPp.toFixed(2) + ' pp';
+  if (document.getElementById('mini-ex-gp')) document.getElementById('mini-ex-gp').textContent = exMiniGpPct.toFixed(2) + '%';
+  if (document.getElementById('mini-ex-gp-sub')) document.getElementById('mini-ex-gp-sub').textContent = 'เทียบกับรวม (' + compGpPct.toFixed(2) + '%): ' + (exMiniDiff >= 0 ? '+' : '') + exMiniDiff.toFixed(2) + ' pp';
+
+  // Update Dynamic 5 Margin Tier Cards (from network rawMini SKUs)
+  var tiers = [
+    { cnt: 0, s: 0, g: 0 }, // < 0%
+    { cnt: 0, s: 0, g: 0 }, // 0-10%
+    { cnt: 0, s: 0, g: 0 }, // 10-20%
+    { cnt: 0, s: 0, g: 0 }, // 20-30%
+    { cnt: 0, s: 0, g: 0 }  // >= 30%
+  ];
+  var low15Sales = 0;
+  var netMiniSales = rawMini.reduce(function(a, p){ return a + (p.sales || 0); }, 0);
+  rawMini.forEach(function(p){
+    var idx = p.gp_pct < 0 ? 0 : p.gp_pct < 10 ? 1 : p.gp_pct < 20 ? 2 : p.gp_pct < 30 ? 3 : 4;
+    tiers[idx].cnt++;
+    tiers[idx].s += (p.sales || 0);
+    tiers[idx].g += (p.gp || 0);
+    if (p.gp_pct < 15) low15Sales += (p.sales || 0);
   });
-  
+  for (var ti = 0; ti < 5; ti++) {
+    var tObj = tiers[ti];
+    var tShare = netMiniSales ? (tObj.s / netMiniSales * 100).toFixed(1) : '0.0';
+    var tGpPct = tObj.s ? (tObj.g / tObj.s * 100).toFixed(1) : '0.0';
+    var cEl = document.getElementById('mini-t' + (ti + 1) + '-cnt');
+    var sEl = document.getElementById('mini-t' + (ti + 1) + '-sub');
+    if (cEl) cEl.textContent = tObj.cnt.toLocaleString() + ' รายการ';
+    if (sEl) {
+      sEl.textContent = (ti === 0)
+        ? ('ขาย ฿' + fmt(tObj.s) + ' | ขาดทุน -฿' + fmt(Math.abs(tObj.g)))
+        : ('ขาย ฿' + fmt(tObj.s) + ' (' + tShare + '%) | GP ' + tGpPct + '%');
+    }
+  }
+  var warnEl = document.getElementById('mini-tier-warn');
+  if (warnEl) {
+    var low15Pct = netMiniSales ? (low15Sales / netMiniSales * 100).toFixed(1) : '0.0';
+    warnEl.innerHTML = '⚠️ <b>ข้อค้นพบจากช่วงวันที่เลือก:</b> กว่า <b>' + low15Pct + '% ของยอดขาย Minimart ทั้งเครือข่าย (฿' + fmt(low15Sales) + ')</b> มีอัตรากำไร GP ต่ำกว่า 15%' + (isAreaFiltered ? ' <span style="color:#475569;">(หมายเหตุ: การ์ด Margin Tiers แสดงระดับทั้งเครือข่าย ส่วน KPI และตารางกลุ่มย่อยกรองตาม RM/DM ครบ 100%)</span>' : '');
+  }
+
+  // 1. Subgroups Breakdown Table
   var subgrps = Object.keys(subgrpMap).map(function(k){
     var v = subgrpMap[k];
     v.gp_pct = v.sales ? (v.gp / v.sales * 100) : 0;
@@ -3392,7 +3647,6 @@ function renderMinimartTab() {
     return v;
   });
   
-  // Sort Subgroups using MINI_SUBGRP_SORT
   var SS = MINI_SUBGRP_SORT;
   subgrps.sort(function(a, b) {
     var av = a[SS.col], bv = b[SS.col];
@@ -3418,13 +3672,44 @@ function renderMinimartTab() {
       '</tr>';
     }).join('');
   }
+  var tfootSub = document.getElementById('mini-subgrp-tfoot');
+  if (tfootSub) {
+    tfootSub.innerHTML = '<tr class="grand-total-row">' +
+      '<td colspan="2"><b>📌 Grand Total</b> (' + subgrps.length + ' กลุ่มย่อย)</td>' +
+      '<td class="r gt-qty">' + subgrps.reduce(function(a,s){return a+(s.count||0);},0) + '</td>' +
+      '<td class="r gt-sales">฿' + fmt(totMiniSales) + '</td>' +
+      '<td class="r">100.0%</td>' +
+      '<td class="r gt-cost">฿' + fmt(totMiniCost) + '</td>' +
+      '<td class="r ' + (totMiniGp < 0 ? 'gt-loss' : 'gt-gp') + '">฿' + fmt(totMiniGp) + '</td>' +
+      '<td class="r">' + gpBadge(totMiniPct, totMiniCost) + '</td>' +
+    '</tr>';
+  }
   
-  // 2. Critical & Negative GP items in Minimart
-  var critProds = miniProds.filter(function(p){
+  // 2. Critical & Negative GP items in Minimart (all items with gp<0 or gp_pct<8% are 100% present in prod_stores!)
+  var critSource = rawMini.filter(function(p){
     return p.gp < 0 || (p.gp_pct < 8 && p.sales > 3000);
   });
+  var critProds = critSource.map(function(p){
+    if (!isAreaFiltered) return p;
+    var pStores = ((DATA.prod_stores || {})[p.iprod] || []).filter(function(st){
+      var sInfo = (STORES_ALL.find(function(x){ return x.code === st.c; }) || {});
+      if (rm && sInfo.rm !== rm) return false;
+      if (dm && sInfo.dm !== dm) return false;
+      return true;
+    });
+    var fSales = pStores.reduce(function(a,s){ return a + (s.s || 0); }, 0);
+    var fCost = pStores.reduce(function(a,s){ return a + (s.k || 0); }, 0);
+    var fGp = pStores.reduce(function(a,s){ return a + (s.g || 0); }, 0);
+    var fQty = pStores.reduce(function(a,s){ return a + (s.q || 0); }, 0);
+    var discRate = (p.sales > 0) ? ((p.disc || 0) / p.sales) : 0.03;
+    var fDisc = fSales * discRate;
+    return {
+      iprod: p.iprod, name: p.name, group: p.group, group_name: p.group_name,
+      sales: fSales, cost: fCost, gp: fGp, qty: fQty, disc: fDisc,
+      gp_pct: fSales ? (fGp / fSales * 100) : 0
+    };
+  }).filter(function(p){ return !isAreaFiltered || p.sales > 0 || p.cost > 0; });
   
-  // Sort Critical items using MINI_CRIT_SORT
   var SC = MINI_CRIT_SORT;
   critProds.sort(function(a, b) {
     var av = a[SC.col], bv = b[SC.col];
@@ -3449,6 +3734,23 @@ function renderMinimartTab() {
         '<td class="r">'+gpBadge(p.gp_pct, p.cost)+'</td>' +
       '</tr>';
     }).join('');
+  }
+  var tfootCrit = document.getElementById('mini-crit-tfoot');
+  if (tfootCrit) {
+    var cQ = critProds.reduce(function(a,p){return a+(p.qty||0);},0);
+    var cS = critProds.reduce(function(a,p){return a+(p.sales||0);},0);
+    var cD = critProds.reduce(function(a,p){return a+(p.disc||0);},0);
+    var cC = critProds.reduce(function(a,p){return a+(p.cost||0);},0);
+    var cG = cS - cC;
+    tfootCrit.innerHTML = '<tr class="grand-total-row">' +
+      '<td colspan="3"><b>📌 Grand Total</b> (' + critProds.length + ' รายการวิกฤต' + (critProds.length > 60 ? ', แสดง 60 แรก' : '') + ')</td>' +
+      '<td class="r gt-qty">' + fmt(cQ) + '</td>' +
+      '<td class="r gt-sales">฿' + fmt(cS) + '</td>' +
+      '<td class="r gt-disc">฿' + fmt(cD) + '</td>' +
+      '<td class="r gt-cost">฿' + fmt(cC) + '</td>' +
+      '<td class="r ' + (cG < 0 ? 'gt-loss' : 'gt-gp') + '">฿' + fmt(cG) + '</td>' +
+      '<td class="r">' + gpBadge(cS ? (cG / cS * 100) : 0, cC) + '</td>' +
+    '</tr>';
   }
 }
 
@@ -3821,9 +4123,10 @@ function filterAuditMasterTable() {
   if (!tbody) return;
 
   tbody.innerHTML = filtered.map(function(r){
+    var p3 = (r.price3 != null ? r.price3 : r.price);
     var remark = 'ตั้งราคาขายต่ำกว่าต้นทุน';
     var tagStyle = 'background:#fee2e2;color:#dc2626;';
-    if (r.price <= 1) {
+    if (p3 != null && p3 <= 1) {
       remark = 'ของสมนาคุณ/ของแถม (ตั้งราคา ฿1 หรือ ฿0.01)';
       tagStyle = 'background:#fef3c7;color:#d97706;';
     } else if (r.diff_pct > 50) {
@@ -4045,12 +4348,35 @@ function renderBranch901Tab() {
   var prods = b901.products_mtd || [];
   var anom = b901.anomalies || [];
 
-  // KPI stats: reflect selected date range (or full month if a single full month is selected)
+  // KPI stats: ALWAYS use exact uncapped branch_901.summary (Schema v5 b9s) when available!
   var sortedMo = (b901.monthly || []).slice().sort(function(a, b) { return a.month.localeCompare(b.month); });
   var curMo = sortedMo.length ? sortedMo[sortedMo.length - 1] : { sales: 0, cost: 0, gp: 0, gp_pct: 0 };
   var prevMo = sortedMo.length > 1 ? sortedMo[sortedMo.length - 2] : null;
+  var prevLbl = prevMo ? ('เดือนก่อนหน้า (' + prevMo.month + ')') : '';
   var metaSel = DATA._meta || {};
-  if (metaSel.selected_start && metaSel.selected_end) {
+
+  if (b901.summary && (b901.summary.sales > 0 || b901.summary.cost > 0 || b901.summary.tx_cnt > 0)) {
+    curMo = b901.summary;
+    // Compute previous period comparison from GP_META.branch_901_daily
+    prevMo = null;
+    if (GP_META && GP_META.branch_901_daily && metaSel.selected_start && metaSel.selected_days) {
+      var b9d = GP_META.branch_901_daily;
+      var sIdx = -1;
+      for (var di = 0; di < b9d.length; di++) { if (b9d[di][0] >= metaSel.selected_start) { sIdx = di; break; } }
+      if (sIdx > 0) {
+        var pSlice = b9d.slice(Math.max(0, sIdx - metaSel.selected_days), sIdx);
+        if (pSlice.length > 0) {
+          var ps = 0, pc = 0;
+          pSlice.forEach(function(r){ ps += (r[1] || 0); pc += (r[2] || 0); });
+          var scale = metaSel.selected_days / pSlice.length;
+          ps *= scale; pc *= scale;
+          var pg = ps - pc;
+          prevMo = { sales: ps, cost: pc, gp: pg, gp_pct: ps ? (pg / ps * 100) : 0 };
+          prevLbl = 'ก่อนหน้า ' + pSlice.length + ' วัน' + (scale > 1.01 ? ' (เทียบเท่า)' : '');
+        }
+      }
+    }
+  } else if (metaSel.selected_start && metaSel.selected_end) {
     var selMo = metaSel.selected_start.slice(0, 7);
     var sameMo = (selMo === metaSel.selected_end.slice(0, 7));
     var fullMoDates = (GP_META && GP_META.month_dates && GP_META.month_dates[selMo]) || [];
@@ -4062,23 +4388,25 @@ function renderBranch901Tab() {
     if (matchIdx >= 0) {
       curMo = sortedMo[matchIdx];
       prevMo = matchIdx > 0 ? sortedMo[matchIdx - 1] : null;
+      prevLbl = prevMo ? ('เดือนก่อนหน้า (' + prevMo.month + ')') : '';
     } else if (prods.length > 0) {
       var bs = prods.reduce(function(a, x) { return a + (x.sales || 0); }, 0);
       var bc = prods.reduce(function(a, x) { return a + (x.cost || 0); }, 0);
       var bg = bs - bc;
       curMo = { sales: bs, cost: bc, gp: bg, gp_pct: bs ? (bg / bs * 100) : 0 };
+      prevMo = null;
     }
   }
 
   if (document.getElementById('b901-kpi-sales')) document.getElementById('b901-kpi-sales').textContent = '฿' + fmt(curMo.sales);
-  if (document.getElementById('b901-kpi-sales-sub') && prevMo) {
-    document.getElementById('b901-kpi-sales-sub').textContent = 'เดือนก่อนหน้า (' + prevMo.month + '): ฿' + fmt(prevMo.sales);
+  if (document.getElementById('b901-kpi-sales-sub')) {
+    document.getElementById('b901-kpi-sales-sub').textContent = prevMo ? (prevLbl + ': ฿' + fmt(prevMo.sales)) : ('จำนวนรายการ: ' + fmt(curMo.tx_cnt || 0) + ' บรรทัด');
   }
   if (document.getElementById('b901-kpi-gp')) document.getElementById('b901-kpi-gp').textContent = '฿' + fmt(curMo.gp);
   if (document.getElementById('b901-kpi-gp-sub')) document.getElementById('b901-kpi-gp-sub').textContent = 'ต้นทุนตัดจ่าย: ฿' + fmt(curMo.cost);
-  if (document.getElementById('b901-kpi-gppct')) document.getElementById('b901-kpi-gppct').textContent = curMo.gp_pct.toFixed(1) + '%';
-  if (document.getElementById('b901-kpi-gppct-sub') && prevMo) {
-    document.getElementById('b901-kpi-gppct-sub').textContent = 'เดือนก่อนหน้า (' + prevMo.month + '): ' + prevMo.gp_pct.toFixed(1) + '%';
+  if (document.getElementById('b901-kpi-gppct')) document.getElementById('b901-kpi-gppct').textContent = (curMo.gp_pct || 0).toFixed(1) + '%';
+  if (document.getElementById('b901-kpi-gppct-sub')) {
+    document.getElementById('b901-kpi-gppct-sub').textContent = prevMo ? (prevLbl + ': ' + prevMo.gp_pct.toFixed(1) + '%') : '—';
   }
 
   var totLoss = anom.reduce(function(a, x){ return a + (x.loss || 0); }, 0);
@@ -4271,6 +4599,28 @@ function filterBranch901AnomTable() {
       '<td class="r gt-loss" style="background:#0f172a !important;color:#f87171 !important;font-size:14px;padding:12px;font-weight:800;">-฿' + fmt(totL) + '</td>' +
       '<td style="background:#0f172a !important;color:#ffffff !important;padding:12px;"><span style="display:inline-block;padding:3px 10px;border-radius:12px;font-weight:800;background:#dc2626 !important;color:#ffffff !important;font-size:12px;">ขาดทุนรวม -฿' + fmt(totL) + '</span></td>' +
     '</tr>';
+  }
+}
+
+function exportBranch901CSV() {
+  var b901 = DATA.branch_901 || {};
+  var suffix = (DATA._meta && DATA._meta.selected_start && DATA._meta.selected_end)
+    ? (DATA._meta.selected_start + '_to_' + DATA._meta.selected_end)
+    : new Date().toISOString().slice(0, 10);
+  if (B901_SUBVIEW === 'anom') {
+    var anom = b901.anomalies || [];
+    exportCSV(
+      ['เลขที่บิล', 'วันที่', 'รหัสสินค้า', 'พาร์โค้ด', 'ชื่อสินค้า', 'จำนวน', 'ราคาขาย/หน่วย', 'ต้นทุน/หน่วย', 'ส่วนลด', 'ยอดขายสุทธิ', 'ต้นทุนรวม', 'ขาดทุน', 'สาเหตุ'],
+      anom.map(function(a) { return [a.sono, a.sodate, a.iprod, a.parcode || a.iprod, a.name || '', a.qty, a.u_price, a.u_cost, a.disc || 0, a.sales, a.cost, a.loss, a.reason || '']; }),
+      'branch901_anomalies_' + suffix + '.csv'
+    );
+  } else {
+    var prods = b901.products_mtd || [];
+    exportCSV(
+      ['รหัสสินค้า', 'พาร์โค้ด', 'ชื่อสินค้า', 'หมวดหมู่', 'จำนวนขาย', 'ยอดขายสุทธิ', 'ต้นทุน', 'กำไร GP', 'GP%'],
+      prods.map(function(p) { return [p.iprod, p.parcode || p.iprod, p.name || '', p.group_name || '', p.qty, p.sales, p.cost, p.gp, p.gp_pct]; }),
+      'branch901_products_' + suffix + '.csv'
+    );
   }
 }
 

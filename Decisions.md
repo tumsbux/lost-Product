@@ -5,6 +5,21 @@
 
 ---
 
+## [2026-12-02] GP Analysis Schema v5 — Data Parity Audit Remediations (Antigravity)
+
+**Status:** Accepted (per user Data Parity Audit Checklist 2026-12-02)
+
+**Context:** A 3-way Data Parity Audit against `gp_analysis_dashboard.html` and `gp_data/` v4 identified 8 findings including 48.5% Minimart RM/DM sales loss (`prod_stores` <15% cap), 26.5% Branch 901 custom-range loss (Top 100 `b9p` cap), missing `exportBranch901CSV()`, `r.price <= 1` key bug, Simulation M3 label/formula mismatch, static Sep 69 HTML across 6 tabs, unaligned Anomalies filters, approximate Festival store discount, and `DATABASE_ARCHITECTURE.md` charset doc error.
+
+**Decision (Schema v5):**
+1. Add `ms` (`minimart_store_groups`: `[whs, grp, skus, qty, sales, cost, disc]`) to every day/month chunk covering 100% of Category 02 SKUs so RM/DM filtering in Minimart has 0% sales loss.
+2. Add `b9s` (`branch_901_summary`: `[sales, cost, sku_disc, bill_disc, qty, tx_cnt]`) to every day/month chunk + `branch_901_daily` in `meta.json` so Branch 901 KPIs are 100% exact on any custom date range.
+3. Compute exact actual `sd + bd` per branch for `festival_stores` (`fs.disc`) and add `festival_monthly` in `meta.json` for a 100% dynamic Festival history table.
+4. Align `query_daily_anomalies_range` with main retail dashboard (`sotowhs >= '001' AND sotowhs <= '500'`, `net_sales_amt`, excludes `EXCLUDED_ITY`).
+5. Implement `exportBranch901CSV()`, fix `r.price3 <= 1`, split Simulation M3 (House Brand +10% shift at +12 pp) and M4 (Audit Anomalies loss), bind dynamic data to all 6 tabs (Festival, Minimart KPIs + 5 Tiers + Explainer, Simulation, Strategy Bridge, Audit, Branch 901), add "Load More" pagination to `#prod-tbl`, and correct `DATABASE_ARCHITECTURE.md` charset (`utf8mb3_general_ci` vs `utf8mb3_unicode_ci`).
+
+---
+
 ## [2026-12-01] GP Analysis 3-Month Date Range Selector & Compact Split Data (`gp_data/`) (Antigravity)
 
 **Status:** Accepted (approved by user 2026-12-01)

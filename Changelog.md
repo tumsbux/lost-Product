@@ -5,6 +5,20 @@
 
 ---
 
+## [2026-12-02] GP Analysis Schema v5 — Data Parity Audit Fixes (Antigravity)
+
+### Fixed (All 8 Audit Findings + 5 Remediation Items)
+- **🛒 Minimart RM/DM 48.5% Data Loss Fixed (`ms` field)**: Added `minimart_store_groups` (`ms`) covering 100% of Category 02 SKUs per `(store, group)` in `build_gp_analysis.py` v5 and updated `renderMinimartTab()` to aggregate from `ms` when RM/DM filtered (0% loss vs 48.5% previously).
+- **🌐 Branch 901 Custom-Range 26.5% Data Loss Fixed (`b9s` field)**: Added uncapped `branch_901_summary` (`b9s`) to every day/month chunk + `branch_901_daily` in `meta.json` so Branch 901 KPIs match true totals on every date range.
+- **⬇ `exportBranch901CSV()` Implemented**: Fixed `ReferenceError` on the Branch 901 Export button (`gp_analysis_dashboard.html`).
+- **🏷️ Master Cost > Price Filter Fixed**: Fixed `filterAuditMasterTable()` checking `r.price <= 1` → `(r.price3 != null ? r.price3 : r.price) <= 1`.
+- **💡 Simulation M3 Label/Formula Parity**: Aligned M3 to actual House Brand shift (+10% shift of target market-brand sales at +12 pp), aligned M2 to exact Floor Margin 5% uplift, and added M4 for Audit Anomalies loss recovery.
+- **🔄 Eliminated Static Sep 69 HTML Across 6 Tabs**: Made Festival (all 5 KPIs, dynamic monthly history from `festival_monthly`, SKU count button), Minimart (all 5 KPIs, 5 Margin Tiers, Explainer, table footers), Simulation (intro & budget subtitle), Strategy (GP Recovery Bridge + live store count + explicit Reference Benchmark label), Audit (dynamic period label + `net_sales_amt` header), and Branch 901 (dynamic period & store count labels) fully dynamic.
+- **⚖️ Standardized Anomalies & Exact Festival Store Discount**: Aligned `query_daily_anomalies_range` (`sotowhs BETWEEN '001' AND '500'`, `net_sales_amt`, `EXCLUDED_ITY` exclusion); switched `fs.disc` from cost-ratio estimation (`1.82` fallback) to exact actual `sku_disc + bill_disc` per branch; added "Load More / Show All" button below `#prod-tbl`.
+- **📝 Fixed `DATABASE_ARCHITECTURE.md`**: Corrected `data-lake` charset from `utf8mb4` to actual `utf8mb3` (`utf8mb3_general_ci`) vs `MYPOS2018_CENTER` (`utf8mb3_unicode_ci`).
+
+---
+
 ## [2026-12-01] GP Analysis 3-Month Date Range Selector & Incremental Split Data (`gp_data/`) (Antigravity)
 
 ### Added

@@ -1,8 +1,15 @@
-"""build_gp_analysis.py — GP (Gross Profit) Analysis (Schema v4: 3-Month Daily + Monthly Split)
+"""build_gp_analysis.py — GP (Gross Profit) Analysis (Schema v5: 3-Month Daily + Monthly Split + Full Parity)
 Store + Product + Daily/Monthly trend | Lookback 3 full months + current MTD
 
+Schema v5 upgrades (per Data Parity Audit 2026-12-02):
+  - ms  (minimart_store_groups): exact per-(store, group) totals for 100% of Category 02 SKUs (fixes 48.5% loss on RM/DM filter)
+  - b9s (branch_901_summary): exact uncapped daily/monthly totals for Branch 901 (fixes 26.5% loss on custom date ranges)
+  - fs.disc: exact actual (sku_disc + bill_disc) per branch for Category 22 (replaces cost-ratio estimation)
+  - anomalies: aligned with main retail scope (sotowhs BETWEEN '001' AND '500', excludes EXCLUDED_ITY, uses net_sales_amt)
+  - meta.festival_monthly & meta.branch_901_daily: real historical series for dynamic tabs
+
 Outputs:
-  gp_data/meta.json              — master lookups, available_dates, monthly/daily summaries
+  gp_data/meta.json              — master lookups, available_dates, monthly/daily/festival/b901 summaries
   gp_data/days/YYYY-MM-DD.json   — compact daily slices (incrementally cached)
   gp_data/months/YYYY-MM.json    — pre-aggregated monthly rollups (same compact schema)
   gp_analysis_data.json          — backward-compatible latest non-empty month snapshot
@@ -32,7 +39,7 @@ DAYS_DIR     = os.path.join(DATA_DIR, 'days')
 MONTHS_DIR   = os.path.join(DATA_DIR, 'months')
 META_FILE    = os.path.join(DATA_DIR, 'meta.json')
 
-SCHEMA_VER   = 4
+SCHEMA_VER   = 5
 BUILT_BY     = 'antigravity-gemini-4-neon'
 EXCLUDED_ITY = {'03', '12', '15', '20', '26'}  # Supply Use, อุปกรณ์ไฟฟ้า, สินทรัพย์, ค่าใช้จ่าย, สินค้าสมนาคุณ
 BKK_TZ       = timezone(timedelta(hours=7))
@@ -89,12 +96,6 @@ def first_of_month_n_ago(ref_date, n_months):
     total = ref_date.year * 12 + (ref_date.month - 1) - n_months
     y, m = divmod(total, 12)
     return date(y, m + 1, 1)
-
-
-def next_month_first(d):
-    if d.month == 12:
-        return date(d.year + 1, 1, 1)
-    return date(d.year, d.month + 1, 1)
 
 
 def r2(v):
@@ -225,23 +226,25 @@ def query_daily_gp_range(cfg, d_start, d_end_excl):
     return run_with_retry(_q)
 
 
-def query_daily_anomalies_range(cfg, d_start, d_end_excl, barcodes):
-    """Returns dict[dt_str] -> list of compact anomaly rows (top 40 per day by loss)."""
+def query_daily_anomalies_range(cfg, d_start, d_end_excl, prods, barcodes):
+    """Returns dict[dt_str] -> list of compact anomaly rows (top 40 per day by loss).
+    Aligned with main retail dashboard: sotowhs BETWEEN '001' AND '500', net_sales_amt, excludes EXCLUDED_ITY.
+    """
     def _q():
         conn = get_conn(cfg)
         cur = conn.cursor(dictionary=True)
         cur.execute("""
             SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sono, sotowhs, iprod,
-                   soqty, sopricunit, solineamt, socstunit, total_cost,
-                   (total_cost - solineamt) as loss
+                   soqty, sopricunit, net_sales_amt, socstunit, total_cost,
+                   (total_cost - net_sales_amt) as loss
             FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
             WHERE sodate >= %s AND sodate < %s
-              AND sotowhs != '901'
-              AND total_cost > solineamt
+              AND sotowhs >= '001' AND sotowhs <= '500'
+              AND total_cost > net_sales_amt
               AND soqty > 0
               AND solinetype NOT IN ('C','R')
               AND soretflag = 'N'
-            ORDER BY sodate, (total_cost - solineamt) DESC
+            ORDER BY sodate, (total_cost - net_sales_amt) DESC
         """, (d_start.isoformat(), d_end_excl.isoformat()))
         raw = cur.fetchall()
         cur.close()
@@ -255,19 +258,25 @@ def query_daily_anomalies_range(cfg, d_start, d_end_excl, barcodes):
         if len(by_day[dt]) >= 40:
             continue
         ip = str(r['iprod'])
+        master = ip
+        if ip not in prods and ip in barcodes:
+            master = barcodes[ip]
+        ty = prods.get(master, {}).get('group', '')[:2]
+        if ty in EXCLUDED_ITY:
+            continue
         whs = str(r['sotowhs']).zfill(3)
-        parcode = barcodes.get(ip, ip)
+        parcode = barcodes.get(ip, master)
         qty = float(r['soqty'] or 0)
         u_price = float(r['sopricunit'] or 0)
         u_cost = float(r['socstunit'] or 0)
-        sales = float(r['solineamt'] or 0)
+        sales = float(r['net_sales_amt'] or 0)
         cost = float(r['total_cost'] or 0)
         loss = cost - sales
         disc = max(0.0, (qty * u_price) - sales)
         reason = classify_anomaly_reason(sales, cost, qty, u_price, u_cost)
         # compact: [sono, sodate, whs, iprod, parcode, qty, u_price, u_cost, disc, sales, cost, loss, reason]
         by_day[dt].append([
-            str(r['sono']), dt, whs, ip, parcode,
+            str(r['sono']), dt, whs, master, parcode,
             r2(qty), r2(u_price), r2(u_cost), r2(disc),
             r2(sales), r2(cost), r2(loss), reason,
         ])
@@ -275,10 +284,33 @@ def query_daily_anomalies_range(cfg, d_start, d_end_excl, barcodes):
 
 
 def query_branch_901_daily_range(cfg, d_start, d_end_excl, barcodes):
-    """Returns (b9p_by_day, b9a_by_day) for Branch 901."""
+    """Returns (b9s_by_day, b9p_by_day, b9a_by_day) for Branch 901.
+    b9s_by_day stores exact uncapped daily totals: [sales, cost, sku_disc, bill_disc, qty, tx_cnt].
+    """
     def _q():
         conn = get_conn(cfg)
         cur = conn.cursor(dictionary=True)
+
+        # 1. Exact uncapped daily totals for Branch 901
+        cur.execute("""
+            SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as dt,
+                   SUM(net_sales_amt) as sales,
+                   SUM(total_cost) as cost,
+                   SUM(soqty * sopricdisc) as sku_disc,
+                   SUM(solineamt - net_sales_amt) as bill_disc,
+                   SUM(soqty) as qty,
+                   COUNT(*) as tx_cnt
+            FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
+            WHERE sodate >= %s AND sodate < %s
+              AND sotowhs = '901'
+              AND solinetype NOT IN ('C','R')
+              AND soretflag = 'N'
+            GROUP BY dt
+            ORDER BY dt
+        """, (d_start.isoformat(), d_end_excl.isoformat()))
+        sum_raw = cur.fetchall()
+
+        # 2. Daily products (top 80/day)
         cur.execute("""
             SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as dt,
                    iprod,
@@ -295,25 +327,35 @@ def query_branch_901_daily_range(cfg, d_start, d_end_excl, barcodes):
         """, (d_start.isoformat(), d_end_excl.isoformat()))
         prods_raw = cur.fetchall()
 
+        # 3. Daily anomalies (net_sales_amt, top 30/day)
         cur.execute("""
             SELECT DATE_FORMAT(sodate, '%Y-%m-%d') as sodate, sono, iprod,
-                   soqty, sopricunit, solineamt, socstunit, total_cost,
-                   (total_cost - solineamt) as loss
+                   soqty, sopricunit, net_sales_amt, socstunit, total_cost,
+                   (total_cost - net_sales_amt) as loss
             FROM `data-lake`.fact_sales FORCE INDEX (idx_optimize_sales_report)
             WHERE sodate >= %s AND sodate < %s
               AND sotowhs = '901'
-              AND total_cost > solineamt
+              AND total_cost > net_sales_amt
               AND soqty > 0
               AND solinetype NOT IN ('C','R')
               AND soretflag = 'N'
-            ORDER BY sodate, (total_cost - solineamt) DESC
+            ORDER BY sodate, (total_cost - net_sales_amt) DESC
         """, (d_start.isoformat(), d_end_excl.isoformat()))
         anom_raw = cur.fetchall()
         cur.close()
         conn.close()
-        return prods_raw, anom_raw
+        return sum_raw, prods_raw, anom_raw
 
-    prods_raw, anom_raw = run_with_retry(_q)
+    sum_raw, prods_raw, anom_raw = run_with_retry(_q)
+
+    b9s_by_day = {}
+    for r in sum_raw:
+        dt = str(r['dt'])
+        b9s_by_day[dt] = [
+            r2(r['sales']), r2(r['cost']), r2(r['sku_disc']),
+            r2(r['bill_disc']), r0(r['qty']), int(r['tx_cnt'] or 0),
+        ]
+
     b9p_by_day = defaultdict(list)
     for r in prods_raw:
         dt = str(r['dt'])
@@ -333,7 +375,7 @@ def query_branch_901_daily_range(cfg, d_start, d_end_excl, barcodes):
         ip = str(a['iprod'])
         u_p = float(a['sopricunit'] or 0)
         u_c = float(a['socstunit'] or 0)
-        s = float(a['solineamt'] or 0)
+        s = float(a['net_sales_amt'] or 0)
         c = float(a['total_cost'] or 0)
         q = float(a['soqty'] or 0)
         disc = max(0.0, (q * u_p) - s)
@@ -344,7 +386,7 @@ def query_branch_901_daily_range(cfg, d_start, d_end_excl, barcodes):
             r2(q), r2(u_p), r2(u_c), r2(disc),
             r2(s), r2(c), r2(c - s), reason,
         ])
-    return b9p_by_day, b9a_by_day
+    return b9s_by_day, b9p_by_day, b9a_by_day
 
 
 def query_branch_901_monthly(cfg, start_date):
@@ -394,25 +436,29 @@ def query_branch_901_monthly(cfg, start_date):
 
 
 # ── step 3: build compact day chunk ──────────────────────────────────────────
-def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
-    """Aggregate resolved rows for a single date into compact schema v4 chunk."""
-    store_agg = defaultdict(lambda: [0.0, 0.0, 0.0])  # sales, cost, disc
-    prod_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])  # qty, sales, cost, sku_disc, bill_disc
-    ps_agg    = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))  # sales, cost, qty
+def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9s, b9p, b9a):
+    """Aggregate resolved rows for a single date into compact schema v5 chunk."""
+    store_agg   = defaultdict(lambda: [0.0, 0.0, 0.0])  # sales, cost, disc
+    prod_agg    = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])  # qty, sales, cost, sku_disc, bill_disc
+    ps_agg      = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))  # sales, cost, qty
+    fest_map    = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, set()])  # qty, sales, cost, exact_disc, gp, sku_set
+    mini_sg_agg = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, set()])  # (whs, grp) -> sales, cost, disc, qty, sku_set
 
     for _, whs, iprod, sales, cost, sd, bd, qty in day_rows:
         master = iprod
         if iprod not in prods and iprod in barcodes:
             master = barcodes[iprod]
         pi = prods.get(master, {})
-        ty = pi.get('group', '')[:2]
+        gr = pi.get('group', '')
+        ty = gr[:2]
         if ty in EXCLUDED_ITY:
             continue
 
+        disc = sd + bd
         sa = store_agg[whs]
         sa[0] += sales
         sa[1] += cost
-        sa[2] += (sd + bd)
+        sa[2] += disc
 
         pa = prod_agg[master]
         pa[0] += qty
@@ -426,6 +472,22 @@ def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
         psa[1] += cost
         psa[2] += qty
 
+        if ty == '22':
+            st = fest_map[whs]
+            st[0] += qty
+            st[1] += sales
+            st[2] += cost
+            st[3] += disc  # EXACT actual SKU + Bill discount per branch!
+            st[4] += (sales - cost)
+            st[5].add(master)
+        elif ty == '02':
+            mg = mini_sg_agg[(whs, gr or '02999')]
+            mg[0] += sales
+            mg[1] += cost
+            mg[2] += disc
+            mg[3] += qty
+            mg[4].add(master)
+
     if not store_agg and not prod_agg:
         return None
 
@@ -438,7 +500,7 @@ def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
     s_list = [[whs, r2(v[0]), r2(v[1]), r2(v[2])] for whs, v in sorted(store_agg.items())]
     p_list = [[ip, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4])] for ip, v in sorted(prod_agg.items())]
 
-    # Product x Store detail for low-GP (<20%) or Cat 22 Festival (so RM/DM drill-down works across ranges)
+    # Product x Store detail for low-GP (<20%) or Cat 22 Festival
     ps_out = {}
     for ip, smap in ps_agg.items():
         pa = prod_agg[ip]
@@ -450,25 +512,15 @@ def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
         detail.sort(key=lambda x: x[1], reverse=True)
         ps_out[ip] = detail
 
-    # Festival Category 22 stores
-    fest_map = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0])  # qty, sales, cost, disc, gp, skus
-    for ip, smap in ps_agg.items():
-        if prods.get(ip, {}).get('group', '')[:2] != '22':
-            continue
-        pa = prod_agg[ip]
-        p_cost = pa[2]
-        p_disc = pa[3] + pa[4]
-        disc_ratio = (p_disc / p_cost) if p_cost > 0 else 1.82
-        for whs, v in smap.items():
-            st = fest_map[whs]
-            st[0] += v[2]
-            st[1] += v[0]
-            st[2] += v[1]
-            st[3] += (v[1] * disc_ratio)
-            st[4] += (v[0] - v[1])
-            st[5] += 1
+    # Festival Category 22 stores with exact discount
+    fs_list = [[whs, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), len(v[5])] for whs, v in sorted(fest_map.items())]
 
-    fs_list = [[whs, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), v[5]] for whs, v in sorted(fest_map.items())]
+    # Minimart Category 02 store x subgroup exact breakdown (100% of all Cat 02 SKUs)
+    # compact: [whs, grp, sku_cnt, qty, sales, cost, disc]
+    ms_list = [
+        [whs, grp, len(v[4]), r0(v[3]), r2(v[0]), r2(v[1]), r2(v[2])]
+        for (whs, grp), v in sorted(mini_sg_agg.items())
+    ]
 
     return {
         'v': SCHEMA_VER,
@@ -479,21 +531,25 @@ def build_day_chunk(dt_str, day_rows, prods, barcodes, anoms, b9p, b9a):
         'p': p_list,
         'ps': ps_out,
         'fs': fs_list,
+        'ms': ms_list,
         'an': anoms or [],
+        'b9s': b9s or [0, 0, 0, 0, 0, 0],
         'b9p': b9p or [],
         'b9a': b9a or [],
     }
 
 
 def merge_day_chunks_to_month(mo_str, day_chunks, prods):
-    """Merge a list of compact day chunks into one compact monthly rollup chunk (exact same schema)."""
-    store_agg = defaultdict(lambda: [0.0, 0.0, 0.0])
-    prod_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
-    ps_agg    = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
-    fest_agg  = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0])
-    all_an    = []
-    b9p_agg   = {}  # iprod -> [parcode, qty, sales, cost]
-    all_b9a   = []
+    """Merge compact day chunks into one compact monthly rollup chunk (exact same schema v5)."""
+    store_agg   = defaultdict(lambda: [0.0, 0.0, 0.0])
+    prod_agg    = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    ps_agg      = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    fest_agg    = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0])
+    mini_sg_agg = defaultdict(lambda: [0, 0.0, 0.0, 0.0, 0.0])  # (whs, grp) -> max_sku_cnt, qty, sales, cost, disc
+    all_an      = []
+    b9s_tot     = [0.0, 0.0, 0.0, 0.0, 0.0, 0]  # sales, cost, sku_disc, bill_disc, qty, tx_cnt
+    b9p_agg     = {}  # iprod -> [parcode, qty, sales, cost]
+    all_b9a     = []
 
     for ch in day_chunks:
         for whs, s, c, d in ch.get('s', []):
@@ -510,7 +566,15 @@ def merge_day_chunks_to_month(mo_str, day_chunks, prods):
         for whs, q, s, c, d, g, skus in ch.get('fs', []):
             ft = fest_agg[whs]
             ft[0] += q; ft[1] += s; ft[2] += c; ft[3] += d; ft[4] += g; ft[5] = max(ft[5], skus)
+        for whs, grp, skus, q, s, c, d in ch.get('ms', []):
+            mg = mini_sg_agg[(whs, grp)]
+            if skus > mg[0]:
+                mg[0] = skus
+            mg[1] += q; mg[2] += s; mg[3] += c; mg[4] += d
         all_an.extend(ch.get('an', []))
+        b9s = ch.get('b9s') or [0, 0, 0, 0, 0, 0]
+        for idx in range(6):
+            b9s_tot[idx] += b9s[idx]
         for ip, pc, q, s, c in ch.get('b9p', []):
             if ip not in b9p_agg:
                 b9p_agg[ip] = [pc, 0.0, 0.0, 0.0]
@@ -539,6 +603,7 @@ def merge_day_chunks_to_month(mo_str, day_chunks, prods):
         ps_out[ip] = detail
 
     fs_list = [[whs, r0(v[0]), r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), v[5]] for whs, v in sorted(fest_agg.items())]
+    ms_list = [[whs, grp, v[0], r0(v[1]), r2(v[2]), r2(v[3]), r2(v[4])] for (whs, grp), v in sorted(mini_sg_agg.items())]
 
     all_an.sort(key=lambda x: x[11], reverse=True)
     b9p_list = [[ip, v[0], r0(v[1]), r2(v[2]), r2(v[3])] for ip, v in b9p_agg.items()]
@@ -554,7 +619,9 @@ def merge_day_chunks_to_month(mo_str, day_chunks, prods):
         'p': p_list,
         'ps': ps_out,
         'fs': fs_list,
+        'ms': ms_list,
         'an': all_an[:250],
+        'b9s': [r2(b9s_tot[0]), r2(b9s_tot[1]), r2(b9s_tot[2]), r2(b9s_tot[3]), r0(b9s_tot[4]), int(b9s_tot[5])],
         'b9p': b9p_list[:100],
         'b9a': all_b9a[:100],
     }
@@ -665,6 +732,8 @@ def expand_chunk_to_legacy_payload(chunk, meta_obj, stores, prods, groups, types
             'sales': sales, 'cost': cost, 'loss': loss, 'reason': reason,
         })
 
+    b9s = chunk.get('b9s') or [0, 0, 0, 0, 0, 0]
+    b9_gp = b9s[0] - b9s[1]
     b9_prods = []
     for ip, pc, qty, sales, cost in chunk['b9p']:
         pi = prods.get(ip, {'name': 'ไม่พบชื่อสินค้า', 'group': ''})
@@ -698,8 +767,16 @@ def expand_chunk_to_legacy_payload(chunk, meta_obj, stores, prods, groups, types
         'products': prod_list,
         'prod_stores': prod_stores,
         'festival_stores': fest_list,
+        'minimart_store_groups': chunk.get('ms', []),
         'anomalies': {'transactions': an_list, 'master_cost_over_price': master_over},
-        'branch_901': {'monthly': b901_monthly, 'products_mtd': b9_prods, 'anomalies': b9_anoms},
+        'branch_901': {
+            'summary': {
+                'sales': b9s[0], 'cost': b9s[1], 'sku_disc': b9s[2], 'bill_disc': b9s[3],
+                'gp': round(b9_gp, 2), 'gp_pct': round(b9_gp / b9s[0] * 100, 1) if b9s[0] else 0,
+                'qty': b9s[4], 'tx_cnt': b9s[5],
+            },
+            'monthly': b901_monthly, 'products_mtd': b9_prods, 'anomalies': b9_anoms,
+        },
     }
 
 
@@ -794,8 +871,8 @@ def main():
             r_end_incl = r_end_excl - timedelta(days=1)
             print(f'  Chunk {idx}/{len(ranges)}: {r_start} .. {r_end_incl} ...')
             raw_rows = query_daily_gp_range(cfg, r_start, r_end_excl)
-            anoms_by_day = query_daily_anomalies_range(cfg, r_start, r_end_excl, barcodes)
-            b9p_by_day, b9a_by_day = query_branch_901_daily_range(cfg, r_start, r_end_excl, barcodes)
+            anoms_by_day = query_daily_anomalies_range(cfg, r_start, r_end_excl, prods, barcodes)
+            b9s_by_day, b9p_by_day, b9a_by_day = query_branch_901_daily_range(cfg, r_start, r_end_excl, barcodes)
 
             rows_by_day = defaultdict(list)
             for row in raw_rows:
@@ -812,6 +889,7 @@ def main():
                 chunk = build_day_chunk(
                     dt_str, day_rows, prods, barcodes,
                     anoms_by_day.get(dt_str, []),
+                    b9s_by_day.get(dt_str, [0, 0, 0, 0, 0, 0]),
                     b9p_by_day.get(dt_str, []),
                     b9a_by_day.get(dt_str, []),
                 )
@@ -843,6 +921,7 @@ def main():
         month_dates = defaultdict(list)
         month_day_chunks = defaultdict(list)
         daily_totals = []
+        b901_daily = []
         used_prods = set()
         used_stores = set()
 
@@ -856,6 +935,11 @@ def main():
             sm = ch['sum']
             # [date, sales, cost, disc, gp, gp_pct, store_count]
             daily_totals.append([dt_str, sm[0], sm[2], sm[1], sm[3], sm[4], sm[5]])
+            b9s = ch.get('b9s') or [0, 0, 0, 0, 0, 0]
+            b9g = b9s[0] - b9s[1]
+            b9p_pct = round(b9g / b9s[0] * 100, 1) if b9s[0] else 0
+            b901_daily.append([dt_str, b9s[0], b9s[1], b9s[2], b9s[3], r2(b9g), b9p_pct, b9s[4], b9s[5]])
+
             for srow in ch.get('s', []):
                 used_stores.add(srow[0])
             for prow in ch.get('p', []):
@@ -869,6 +953,7 @@ def main():
                 used_prods.add(barow[2])
 
         monthly_list = []
+        festival_monthly = []
         month_chunks = {}
         for mo in sorted(month_day_chunks.keys()):
             m_chunk = merge_day_chunks_to_month(mo, month_day_chunks[mo], prods)
@@ -885,6 +970,24 @@ def main():
                 'is_mtd': mo == current_month,
                 'days': m_chunk['days'],
             })
+            # Real Festival (Cat 22) monthly history
+            fs_rows = m_chunk.get('fs', [])
+            f_s = sum(r[2] for r in fs_rows)
+            f_c = sum(r[3] for r in fs_rows)
+            f_d = sum(r[4] for r in fs_rows)
+            f_g = sum(r[5] for r in fs_rows)
+            f_q = sum(r[1] for r in fs_rows)
+            festival_monthly.append({
+                'month': mo,
+                'days': m_chunk['days'],
+                'is_mtd': mo == current_month,
+                'qty': r0(f_q),
+                'sales': r2(f_s),
+                'cost': r2(f_c),
+                'disc': r2(f_d),
+                'gp': r2(f_g),
+                'gp_pct': r1(f_g / f_s * 100) if f_s else 0,
+            })
 
         latest_date = available_dates[-1]
         default_month = latest_date[:7]
@@ -896,7 +999,7 @@ def main():
         b901_monthly = query_branch_901_monthly(cfg, start_date)
         master_over = build_master_cost_over_price(prods, barcodes, groups)
 
-        # Compact master dictionaries (only stores/products referenced in window)
+        # Compact master dictionaries
         stores_dict = {}
         for code in sorted(used_stores | set(stores.keys())):
             si = stores.get(code, {'name': f'สาขา {code}', 'dm': '', 'rm': ''})
@@ -930,9 +1033,11 @@ def main():
             'types': types,
             'prods': prods_dict,
             'monthly': monthly_list,
+            'festival_monthly': festival_monthly,
             'daily_totals': daily_totals,
             'master_cost_over_price': master_over,
             'branch_901_monthly': b901_monthly,
+            'branch_901_daily': b901_daily,
         }
         write_json_compact(META_FILE, meta_obj)
 
@@ -943,7 +1048,6 @@ def main():
         )
         write_json_compact(OUTPUT_FILE, legacy_payload)
 
-        # Sync to F:\facebook\gp_data.json if accessible
         fb_copy = r'F:\facebook\gp_data.json'
         try:
             with open(fb_copy, 'w', encoding='utf-8') as f:
