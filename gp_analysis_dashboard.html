@@ -4307,9 +4307,9 @@ function exportAuditCSV() {
     var txList = (DATA.anomalies || {}).transactions || [];
     var rows = txList.map(function(r){
       var disc = (r.disc != null) ? r.disc : Math.max(0, Math.round(((r.qty * r.u_price) - r.sales) * 100) / 100);
-      return [r.sono, r.sodate, r.branch_code, r.branch_name, r.dm, r.iprod, r.parcode || r.barcode, r.name, r.qty, r.u_price, r.u_cost, disc, r.sales, r.cost, r.loss, r.reason];
+      return [r.sono, r.sodate, r.branch_code, r.branch_name, r.dm || '', r.rm || '', r.iprod, r.parcode || r.barcode, r.name, r.qty, r.u_price, r.u_cost, disc, r.sales, r.cost, r.loss, r.reason];
     });
-    exportCSV(['เลขที่บิล', 'วันที่', 'รหัสสาขา', 'ชื่อสาขา', 'ผู้จัดการเขต (DM)', 'รหัสสินค้า', 'พาร์โค้ด', 'ชื่อสินค้า', 'จำนวนขาย', 'ราคาขายป้าย', 'ต้นทุนต่อหน่วย', 'ส่วนลด', 'ยอดขายสุทธิ', 'ต้นทุนรวม', 'ผลขาดทุน', 'สาเหตุ'], rows, 'audit_transaction_anomalies_' + new Date().toISOString().slice(0,10) + '.csv');
+    exportCSV(['เลขที่บิล', 'วันที่', 'รหัสสาขา', 'ชื่อสาขา', 'ผู้จัดการเขต (DM)', 'ผู้จัดการภาค (RM)', 'รหัสสินค้า', 'พาร์โค้ด', 'ชื่อสินค้า', 'จำนวนขาย', 'ราคาขายป้าย', 'ต้นทุนต่อหน่วย', 'ส่วนลด', 'ยอดขายสุทธิ', 'ต้นทุนรวม', 'ผลขาดทุน', 'สาเหตุ'], rows, 'audit_transaction_anomalies_' + new Date().toISOString().slice(0,10) + '.csv');
   } else if (AUDIT_SUBVIEW === 'master') {
     var masterList = (DATA.anomalies || {}).master_cost_over_price || [];
     var rows = masterList.map(function(r){
