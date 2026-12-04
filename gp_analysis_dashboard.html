@@ -180,6 +180,10 @@ thead th, tbody td, tfoot td,
 .date-preset:hover{background:#e2e8f0;color:#0f172a}
 .date-preset.active{background:#1e293b;color:#fff;border-color:#1e293b}
 .date-status{margin-left:auto;font-size:12.5px;font-weight:700;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:4px 11px;border-radius:14px;white-space:nowrap}
+.supply-toggle{border:1.5px solid #059669;border-radius:16px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer;background:#ecfdf5;color:#065f46;transition:.15s;font-family:inherit;white-space:nowrap}
+.supply-toggle:hover{background:#d1fae5}
+.supply-toggle.excluded{border-color:#d97706;background:#fffbeb;color:#92400e}
+.supply-toggle.excluded:hover{background:#fef3c7}
 .date-loading{display:none;font-size:12.5px;color:#b45309;font-weight:700}
 
 </style>
@@ -202,6 +206,7 @@ thead th, tbody td, tfoot td,
     <span class="date-loading" id="date-loading">⏳ กำลังโหลด...</span>
   </div>
   <div class="date-presets" id="date-presets"></div>
+  <button class="supply-toggle" id="btn-supply-toggle" onclick="toggleSupplyUse()" title="สลับระหว่างยอดบัญชีรวมทุกหมวด (ตรง Power BI) กับยอดเฉพาะสินค้าค้าปลีก (ไม่รวมหมวด 03 Supply Use / 26 สินค้าสมนาคุณ)">✅ รวม Supply Use (ตรง Power BI)</button>
   <span class="date-status" id="date-status"></span>
 </div>
 
@@ -1317,8 +1322,30 @@ thead th, tbody td, tfoot td,
 var DATA={},STORES_ALL=[],PRODS_ALL=[];
 var STORE_FILTERED=[],PROD_FILTERED=[];
 var STORE_SORT={col:'gp_pct',dir:1},PROD_SORT={col:'gp_pct',dir:1};
+var INCLUDE_SUPPLY_USE=true;
+var LAST_MERGE_STATE=null;
 function fmt(n){return n==null?'—':Number(n).toLocaleString('th-TH',{maximumFractionDigits:0})}
 function fmtP(n){return n==null?'—':n.toFixed(1)+'%'}
+function fmtP2(n){return n==null?'—':n.toFixed(2)+'%'}
+function updateSupplyToggleBtn(){
+  var btn=document.getElementById('btn-supply-toggle');
+  if(!btn)return;
+  if(INCLUDE_SUPPLY_USE){
+    btn.classList.remove('excluded');
+    btn.textContent='✅ รวม Supply Use (ตรง Power BI)';
+  }else{
+    btn.classList.add('excluded');
+    btn.textContent='🛒 ไม่รวม Supply Use (GP ค้าปลีก)';
+  }
+}
+function toggleSupplyUse(){
+  INCLUDE_SUPPLY_USE=!INCLUDE_SUPPLY_USE;
+  updateSupplyToggleBtn();
+  if(LAST_MERGE_STATE&&LAST_MERGE_STATE.chunks){
+    DATA=mergeChunksToData(LAST_MERGE_STATE.chunks,LAST_MERGE_STATE.startDate,LAST_MERGE_STATE.endDate,LAST_MERGE_STATE.selectedDates);
+    applyLoadedData();
+  }
+}
 
 function gpBadge(pct,cost){
   if(cost===0)return '<span class="gp-badge gp-nocost">ไม่มีต้นทุน</span>';
@@ -1350,7 +1377,11 @@ function updateKPI(){
     document.getElementById('k-disc').textContent='\u0e3f'+fmt(s.disc||0);
     document.getElementById('k-cost').textContent='\u0e3f'+fmt(s.cost);
     document.getElementById('k-gp').textContent='\u0e3f'+fmt(s.gp);
-    document.getElementById('k-gp-pct').textContent=fmtP(s.gp_pct);
+    document.getElementById('k-gp-pct').textContent=fmtP2(s.gp_pct);
+    var lblS=document.getElementById('lbl-k-sales');
+    if(lblS){
+      lblS.innerHTML='Net Sales'+(s.refund>0?' <span style="font-size:11px;color:#64748b;font-weight:500;">(หักคืน ฿'+fmt(s.refund)+')</span>':'');
+    }
     ['k-sales-cmp','k-disc-cmp','k-cost-cmp','k-gp-cmp','k-gp-pct-cmp'].forEach(function(id){
       var el=document.getElementById(id);if(el&&el.dataset.orig)el.innerHTML=el.dataset.orig;
     });
@@ -1365,7 +1396,7 @@ function updateKPI(){
   document.getElementById('k-disc').textContent='\u0e3f'+fmt(totD);
   document.getElementById('k-cost').textContent='\u0e3f'+fmt(totC);
   document.getElementById('k-gp').textContent='\u0e3f'+fmt(totG);
-  document.getElementById('k-gp-pct').textContent=fmtP(gpp);
+  document.getElementById('k-gp-pct').textContent=fmtP2(gpp);
   /* hide MoM when filtered — data is aggregate only */
   ['k-sales-cmp','k-disc-cmp','k-cost-cmp','k-gp-cmp','k-gp-pct-cmp'].forEach(function(id){
     var el=document.getElementById(id);
@@ -1586,13 +1617,16 @@ function setTrendMode(mode){
   renderTrend();
 }
 function getTrendRows(){
-  if(TREND_MODE==='daily'&&typeof GP_META!=='undefined'&&GP_META&&GP_META.daily_totals){
-    var m=DATA._meta||{};
-    var s=m.selected_start||m.min_date||'';
-    var e=m.selected_end||m.max_date||'9999-99-99';
-    return GP_META.daily_totals
-      .filter(function(r){return r[0]>=s&&r[0]<=e;})
-      .map(function(r){return {month:r[0],sales:r[1],cost:r[2],disc:r[3],gp:r[4],gp_pct:r[5],is_mtd:false};});
+  if(TREND_MODE==='daily'&&typeof GP_META!=='undefined'&&GP_META){
+    var dtSrc=(!INCLUDE_SUPPLY_USE&&GP_META.daily_totals_ex)?GP_META.daily_totals_ex:GP_META.daily_totals;
+    if(dtSrc){
+      var m=DATA._meta||{};
+      var s=m.selected_start||m.min_date||'';
+      var e=m.selected_end||m.max_date||'9999-99-99';
+      return dtSrc
+        .filter(function(r){return r[0]>=s&&r[0]<=e;})
+        .map(function(r){return {month:r[0],sales:r[1],cost:r[2],disc:r[3],gp:r[4],gp_pct:r[5],is_mtd:false};});
+    }
   }
   return (DATA.monthly||[]).slice();
 }
@@ -1884,13 +1918,16 @@ function fetchChunksBatched(urls, batchSize) {
 }
 
 function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
+  LAST_MERGE_STATE = { chunks: chunks, startDate: startDate, endDate: endDate, selectedDates: selectedDates };
   var meta = GP_META;
   var storeMeta = meta.stores || {};
   var prodMeta = meta.prods || {};
   var grpMeta = meta.groups || {};
   var typMeta = meta.types || {};
+  var incSupply = INCLUDE_SUPPLY_USE;
 
   var storeAgg = {};
+  var exclStoreAgg = {};
   var prodAgg = {};
   var psAgg = {};
   var festAgg = {};
@@ -1907,10 +1944,19 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
     var sArr = ch.s || [];
     for (var i = 0; i < sArr.length; i++) {
       var sr = sArr[i], whs = sr[0];
-      if (!storeAgg[whs]) storeAgg[whs] = [0, 0, 0];
+      if (!storeAgg[whs]) storeAgg[whs] = [0, 0, 0, 0];
       storeAgg[whs][0] += sr[1];
       storeAgg[whs][1] += sr[2];
       storeAgg[whs][2] += sr[3];
+      storeAgg[whs][3] += (sr[4] || 0);
+    }
+    var sxArr = ch.sx || [];
+    for (var xi = 0; xi < sxArr.length; xi++) {
+      var sxr = sxArr[xi], xwhs = sxr[0];
+      if (!exclStoreAgg[xwhs]) exclStoreAgg[xwhs] = [0, 0, 0];
+      exclStoreAgg[xwhs][0] += sxr[1];
+      exclStoreAgg[xwhs][1] += sxr[2];
+      exclStoreAgg[xwhs][2] += sxr[3];
     }
     var pArr = ch.p || [];
     for (var j = 0; j < pArr.length; j++) {
@@ -1921,6 +1967,18 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
       prodAgg[ip][2] += pr[3];
       prodAgg[ip][3] += pr[4];
       prodAgg[ip][4] += pr[5];
+    }
+    if (incSupply) {
+      var pxArr = ch.px || [];
+      for (var pxj = 0; pxj < pxArr.length; pxj++) {
+        var pxr = pxArr[pxj], pxip = pxr[0];
+        if (!prodAgg[pxip]) prodAgg[pxip] = [0, 0, 0, 0, 0];
+        prodAgg[pxip][0] += pxr[1];
+        prodAgg[pxip][1] += pxr[2];
+        prodAgg[pxip][2] += pxr[3];
+        prodAgg[pxip][3] += pxr[4];
+        prodAgg[pxip][4] += pxr[5];
+      }
     }
     var psObj = ch.ps || {};
     var psKeys = Object.keys(psObj);
@@ -1978,19 +2036,25 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
     for (var bai = 0; bai < b9aArr.length; bai++) allB9a.push(b9aArr[bai]);
   }
 
-  var totS = 0, totC = 0, totD = 0;
+  var totS = 0, totC = 0, totD = 0, totRef = 0;
   var storesList = Object.keys(storeAgg).map(function(whs) {
     var v = storeAgg[whs];
-    totS += v[0]; totC += v[1]; totD += v[2];
-    var gp = v[0] - v[1];
+    var ex = (!incSupply && exclStoreAgg[whs]) ? exclStoreAgg[whs] : [0, 0, 0];
+    var sv = v[0] - ex[0];
+    var cv = v[1] - ex[1];
+    var dv = v[2] - ex[2];
+    var rv = v[3] || 0;
+    totS += sv; totC += cv; totD += dv; totRef += rv;
+    var gp = sv - cv;
     var sm = storeMeta[whs] || ['', '', ''];
     return {
       code: whs, name: sm[0] || ('สาขา ' + whs), dm: sm[1] || '', rm: sm[2] || '',
-      sales: Math.round(v[0] * 100) / 100,
-      cost: Math.round(v[1] * 100) / 100,
-      disc: Math.round(v[2] * 100) / 100,
+      sales: Math.round(sv * 100) / 100,
+      cost: Math.round(cv * 100) / 100,
+      disc: Math.round(dv * 100) / 100,
+      refund: Math.round(rv * 100) / 100,
       gp: Math.round(gp * 100) / 100,
-      gp_pct: v[0] ? Math.round((gp / v[0] * 100) * 10) / 10 : 0
+      gp_pct: sv ? Math.round((gp / sv * 100) * 100) / 100 : 0
     };
   });
   storesList.sort(function(a, b) { return a.gp_pct - b.gp_pct; });
@@ -2120,13 +2184,14 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
   }
 
   var totG = totS - totC;
-  var totP = totS ? Math.round((totG / totS * 100) * 10) / 10 : 0;
+  var totP = totS ? Math.round((totG / totS * 100) * 100) / 100 : 0;
   var baseMeta = Object.assign({}, meta._meta || {});
   baseMeta.selected_start = startDate;
   baseMeta.selected_end = endDate;
   baseMeta.selected_days = selectedDates.length;
   baseMeta.days_elapsed = selectedDates.length;
   baseMeta.range_label = fmtRangeLabel(startDate, endDate, selectedDates.length);
+  baseMeta.include_supply_use = incSupply;
 
   return {
     _meta: baseMeta,
@@ -2136,10 +2201,11 @@ function mergeChunksToData(chunks, startDate, endDate, selectedDates) {
       cost: Math.round(totC * 100) / 100,
       gp: Math.round(totG * 100) / 100,
       gp_pct: totP,
+      refund: Math.round(totRef * 100) / 100,
       store_count: storesList.length,
       product_count: prodsList.length
     },
-    monthly: meta.monthly || [],
+    monthly: (!incSupply && meta.monthly_ex) ? meta.monthly_ex : (meta.monthly || []),
     stores: storesList,
     products: prodsList,
     prod_stores: prodStores,
@@ -2208,7 +2274,7 @@ function computeComparison(data) {
   var prevLabel = 'ช่วงก่อนหน้า';
 
   if (GP_META && GP_META.daily_totals && m.selected_start && m.selected_end) {
-    var dtRows = GP_META.daily_totals;
+    var dtRows = (!INCLUDE_SUPPLY_USE && GP_META.daily_totals_ex) ? GP_META.daily_totals_ex : GP_META.daily_totals;
     var startIdx = -1, selCount = m.selected_days || 0;
     for (var i = 0; i < dtRows.length; i++) {
       if (dtRows[i][0] >= m.selected_start) { startIdx = i; break; }
@@ -2421,7 +2487,12 @@ function applyLoadedData() {
   document.getElementById('k-disc').textContent = '฿' + fmt(s.disc || 0);
   document.getElementById('k-cost').textContent = '฿' + fmt(s.cost);
   document.getElementById('k-gp').textContent = '฿' + fmt(s.gp);
-  document.getElementById('k-gp-pct').textContent = fmtP(s.gp_pct);
+  document.getElementById('k-gp-pct').textContent = fmtP2(s.gp_pct);
+  var lblS = document.getElementById('lbl-k-sales');
+  if (lblS) {
+    lblS.innerHTML = 'Net Sales' + (s.refund > 0 ? ' <span style="font-size:11px;color:#64748b;font-weight:500;">(หักคืน ฿' + fmt(s.refund) + ')</span>' : '');
+  }
+  updateSupplyToggleBtn();
 
   computeComparison(DATA);
   refreshDropdowns();
